@@ -50,6 +50,19 @@ Cancela o orçamento ativo da OS (pendente ou aprovado). Idempotente. Orçamento
 
 Só para orçamento `APROVADO` da OS. Cria um `Pagamento` `PENDENTE`, cria a cobrança no Mercado Pago (Checkout Pro) e responde `billing.cobranca-criada` com o link de pagamento. Repetido para o mesmo orçamento com pagamento `PENDENTE` ou `PAGO`: responde de novo com o existente, sem chamar o Mercado Pago. Orçamento inexistente, de outra OS ou não aprovado: `billing.cobranca-falhou`. Falha do Mercado Pago (rede, 4xx/5xx) é erro de infraestrutura: a mensagem não é apagada e vai para a DLQ por redrive.
 
+### `billing.estornar-pagamento` (compensação)
+
+```ts
+{ osId: string; motivo?: string }
+```
+
+Estorno total do `Pagamento` `PAGO` da OS no Mercado Pago (`POST /v1/payments/{id}/refunds`, `X-Idempotency-Key: estorno-<pagamentoId>`), registro na tabela `estorno` e `Pagamento` -> `ESTORNADO`; responde `billing.pagamento-estornado`.
+
+- Idempotente: pagamento já `ESTORNADO` responde de novo com os dados gravados, sem chamar o Mercado Pago.
+- OS sem pagamento `PAGO`: se há `Pagamento` `PENDENTE`, ele vira `CANCELADO`; em qualquer caso responde `pagamento-estornado` com `valorEstornadoCentavos: 0` (e `mercadoPagoRefundId: null`; `pagamentoId` é `null` se a OS nunca teve pagamento), para a compensação do orquestrador terminar.
+- Falha do Mercado Pago: erro de rede, 5xx e 429 são retentados dentro do handler com backoff exponencial (`ESTORNO_MAX_TENTATIVAS`, default 3; `ESTORNO_BACKOFF_MS`, default 500, dobrando). Esgotadas as tentativas, ou em 4xx não retentável, o handler lança: a mensagem NÃO é apagada e, após o `maxReceiveCount` da fila (configurado no Terraform, KAN-88), o redrive a manda para a DLQ. A chamada ao Mercado Pago acontece fora da transação do banco; o resultado é gravado numa transação depois.
+- Payload inválido não vai para a DLQ: responde `billing.estorno-falhou`.
+
 ## Respostas publicadas
 
 | Tipo | Payload |
@@ -63,6 +76,8 @@ Só para orçamento `APROVADO` da OS. Cria um `Pagamento` `PENDENTE`, cria a cob
 | `billing.cobranca-falhou` | `{ osId: string \| null, orcamentoId: string \| null, motivo }` |
 | `billing.pagamento-confirmado` | `{ pagamentoId, osId, orcamentoId, valorCentavos, mercadoPagoPaymentId }` |
 | `billing.pagamento-recusado` | `{ pagamentoId, osId, orcamentoId, motivo }` |
+| `billing.pagamento-estornado` | `{ pagamentoId: string \| null, osId, valorEstornadoCentavos, mercadoPagoRefundId: string \| null }` |
+| `billing.estorno-falhou` | `{ osId: string \| null, motivo }` |
 
 - `orcamentoId` é `null` em `orcamento-cancelado` quando a OS não tinha orçamento (a compensação está satisfeita).
 - `osId` é `null` em `orcamento-falhou` quando o payload inválido não trazia uma OS.
@@ -77,7 +92,7 @@ Aprovar/recusar só em `PENDENTE_APROVACAO` (senão HTTP 409).
 
 ## Estados do pagamento
 
-`PENDENTE -> PAGO | RECUSADO | CANCELADO`. Estados finais não mudam: o mesmo webhook repetido não grava nem publica de novo.
+`PENDENTE -> PAGO | RECUSADO | CANCELADO` e `PAGO -> ESTORNADO`. Estados finais não mudam: o mesmo webhook repetido não grava nem publica de novo.
 
 ## HTTP (rotas públicas; autenticação é do API Gateway, KAN-90)
 

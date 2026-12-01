@@ -204,3 +204,68 @@ describe('FakeGatewayDePagamento', () => {
     ).rejects.toMatchObject({ status: 404 });
   });
 });
+
+describe('MercadoPagoGateway.estornar', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('POST /v1/payments/{id}/refunds sem corpo, com X-Idempotency-Key', async () => {
+    const fetchSpy = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(json({ id: 77, amount: 200.5 }, 201));
+    const r = await new MercadoPagoGateway(config).estornar('123', {
+      idempotencyKey: 'estorno-pag-1',
+    });
+
+    expect(r).toEqual({ id: '77', valorCentavos: 20050 });
+    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    const headers = init.headers as Record<string, string>;
+    expect(url).toBe('https://api.mercadopago.com/v1/payments/123/refunds');
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeUndefined();
+    expect(headers['X-Idempotency-Key']).toBe('estorno-pag-1');
+    expect(headers.Authorization).toBe('Bearer TOKEN-DE-TESTE');
+    expect(headers['Content-Type']).toBeUndefined();
+  });
+
+  it('5xx é retentável e 4xx não', async () => {
+    const spy = jest.spyOn(global, 'fetch');
+    const gateway = new MercadoPagoGateway(config);
+    spy.mockResolvedValueOnce(json({}, 502));
+    await expect(
+      gateway.estornar('1', { idempotencyKey: 'k' }),
+    ).rejects.toMatchObject({ retentavel: true });
+    spy.mockResolvedValueOnce(json({}, 400));
+    await expect(
+      gateway.estornar('1', { idempotencyKey: 'k' }),
+    ).rejects.toMatchObject({ retentavel: false });
+  });
+});
+
+describe('FakeGatewayDePagamento.estornar', () => {
+  it('estorna o valor do pagamento e é idempotente pela chave', async () => {
+    const fake = new FakeGatewayDePagamento();
+    await fake.criarCobranca(entrada);
+    const mpId = fake.aprovar('pag-1');
+    const a = await fake.estornar(mpId, { idempotencyKey: 'k1' });
+    const b = await fake.estornar(mpId, { idempotencyKey: 'k1' });
+    expect(a).toEqual(b);
+    expect(a.valorCentavos).toBe(20050);
+    expect(fake.chamadasDeEstorno).toBe(2);
+  });
+
+  it('modo de falha: falha N vezes e depois funciona', async () => {
+    const fake = new FakeGatewayDePagamento();
+    await fake.criarCobranca(entrada);
+    const mpId = fake.aprovar('pag-1');
+    fake.programarFalhaDeEstorno(
+      new GatewayDePagamentoError('x', 503, true),
+      1,
+    );
+    await expect(
+      fake.estornar(mpId, { idempotencyKey: 'k' }),
+    ).rejects.toBeInstanceOf(GatewayDePagamentoError);
+    await expect(
+      fake.estornar(mpId, { idempotencyKey: 'k' }),
+    ).resolves.toBeDefined();
+  });
+});

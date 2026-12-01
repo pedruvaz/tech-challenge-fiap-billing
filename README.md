@@ -13,12 +13,18 @@ Resumo; a documentação completa é o KAN-103. Contrato de mensagens: [docs/con
 - Estados: `PENDENTE_APROVACAO -> APROVADO | RECUSADO | CANCELADO`. Um orçamento ativo por OS; valores em centavos.
 - Ao gerar, o cliente recebe um e-mail com os links de aprovar/recusar (Resend se `RESEND_API_KEY` existir; senão só log). A falha no envio não desfaz o orçamento.
 - A escrita de domínio e a resposta no outbox acontecem na mesma transação (`UnitOfWork`, `$transaction` interativa do Prisma).
-- Persistência: com `DATABASE_URL`, Postgres (tabelas `orcamento`, `orcamento_item`, `pagamento`, `outbox_message`, `processed_message`); sem ela, tudo em memória. Migrations em `prisma/migrations` (`npx prisma migrate deploy`; em produção, `k8s/jobs/30-migrate-job.yaml`).
+- Persistência: com `DATABASE_URL`, Postgres (tabelas `orcamento`, `orcamento_item`, `pagamento`, `estorno`, `outbox_message`, `processed_message`); sem ela, tudo em memória. Migrations em `prisma/migrations` (`npx prisma migrate deploy`; em produção, `k8s/jobs/30-migrate-job.yaml`).
 - HTTP (Swagger em `/docs`): `GET /orcamentos/:id`, `GET /orcamentos?osId=`, e o fluxo do link do e-mail (`GET /aprovacao/confirmar`, `POST /aprovacao/processar`), igual ao do app-oficina. Rotas públicas; a autenticação é do API Gateway (KAN-90).
 
 ## Pagamento e Mercado Pago
 
 Módulo `src/pagamento` (mesma estrutura em camadas). `billing.cobrar` cria um `Pagamento` para um orçamento APROVADO e a cobrança no Mercado Pago (Checkout Pro); o cliente paga no link e o Mercado Pago avisa por `POST /webhooks/mercado-pago`, que confirma ou recusa o pagamento e responde `billing.pagamento-confirmado`/`-recusado` na saga. Contrato em [docs/contrato-mensagens.md](docs/contrato-mensagens.md). Sem `MERCADO_PAGO_ACCESS_TOKEN` o serviço usa um gateway fake em memória (dev e testes).
+
+### Estorno (compensação da saga)
+
+`billing.estornar-pagamento` `{ osId, motivo? }` estorna por inteiro o pagamento PAGO da OS (`POST /v1/payments/{id}/refunds`, com `X-Idempotency-Key: estorno-<pagamentoId>`), grava o estorno (tabela `estorno`), marca o pagamento ESTORNADO e responde `billing.pagamento-estornado`. É idempotente (já estornado responde de novo sem chamar o MP) e, sem pagamento PAGO, cancela o PENDENTE e responde com valor 0 para a compensação terminar.
+
+Falhas do MP (rede, 5xx, 429) são retentadas no handler com backoff exponencial (`ESTORNO_MAX_TENTATIVAS`, `ESTORNO_BACKOFF_MS`). Esgotadas, ou em 4xx, o handler lança: a mensagem não é apagada e o redrive manda para a DLQ (o `maxReceiveCount` da fila fica no Terraform do KAN-88). A chamada ao MP é feita fora da transação do banco.
 
 ### Mercado Pago (sandbox)
 
@@ -113,6 +119,8 @@ Ver `.env.example`.
 | `MERCADO_PAGO_NOTIFICATION_URL` | - | URL pública do webhook enviada ao MP em cada cobrança |
 | `MERCADO_PAGO_SANDBOX` | `false` | `true` usa o `sandbox_init_point` como link |
 | `MERCADO_PAGO_TIMEOUT_MS` | `10000` | timeout das chamadas ao Mercado Pago |
+| `ESTORNO_MAX_TENTATIVAS` | `3` | tentativas do estorno no Mercado Pago |
+| `ESTORNO_BACKOFF_MS` | `500` | espera antes da 2ª tentativa; dobra a cada nova |
 | `AWS_REGION` | - | região do cliente SQS (sqs) |
 
 ## Rodando local

@@ -104,3 +104,14 @@ model Pagamento {
   @@index([orcamentoId])
   @@map("pagamento")
 }
+
+// Estorno total de um Pagamento PAGO (compensação da saga). Um por pagamento.
+model Estorno {
+  id                  String   @id
+  pagamentoId         String   @unique @map("pagamento_id")
+  valorCentavos       Int      @map("valor_centavos")
+  mercadoPagoRefundId String   @map("mercado_pago_refund_id")
+  criadoEm            DateTime @default(now()) @map("criado_em")
+
+  @@map("estorno")
+}

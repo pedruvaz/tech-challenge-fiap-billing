@@ -12,6 +12,7 @@ export const COMANDOS = {
   gerarOrcamento: 'billing.gerar-orcamento',
   cancelarOrcamento: 'billing.cancelar-orcamento',
   cobrar: 'billing.cobrar',
+  estornarPagamento: 'billing.estornar-pagamento',
 } as const;
 
 export const RESPOSTAS = {
@@ -24,6 +25,8 @@ export const RESPOSTAS = {
   cobrancaFalhou: 'billing.cobranca-falhou',
   pagamentoConfirmado: 'billing.pagamento-confirmado',
   pagamentoRecusado: 'billing.pagamento-recusado',
+  pagamentoEstornado: 'billing.pagamento-estornado',
+  estornoFalhou: 'billing.estorno-falhou',
 } as const;
 
 export type TipoItem = 'SERVICO' | 'PECA';
@@ -53,6 +56,12 @@ export type CancelarOrcamentoPayload = {
 export type CobrarPayload = {
   osId: string;
   orcamentoId: string;
+};
+
+// Compensação da saga: estorna o pagamento PAGO da OS.
+export type EstornarPagamentoPayload = {
+  osId: string;
+  motivo?: string;
 };
 
 // --- Respostas (saída) ---
@@ -117,5 +126,22 @@ export type PagamentoRecusadoPayload = {
   pagamentoId: string;
   osId: string;
   orcamentoId: string;
+  motivo: string;
+};
+
+// Sem pagamento PAGO a compensação é trivialmente satisfeita:
+// `valorEstornadoCentavos` é 0 e `mercadoPagoRefundId` é null (`pagamentoId`
+// é null se a OS nunca teve pagamento).
+export type PagamentoEstornadoPayload = {
+  pagamentoId: string | null;
+  osId: string;
+  valorEstornadoCentavos: number;
+  mercadoPagoRefundId: string | null;
+};
+
+// Só para comando inválido; falha do Mercado Pago não gera resposta (vai
+// para a DLQ).
+export type EstornoFalhouPayload = {
+  osId: string | null;
   motivo: string;
 };

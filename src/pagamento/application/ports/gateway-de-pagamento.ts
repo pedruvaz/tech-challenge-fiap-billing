@@ -15,6 +15,10 @@ export type PagamentoNoGateway = {
   valorCentavos: number;
 };
 
+export type EstornarInput = { idempotencyKey: string };
+
+export type EstornoNoGateway = { id: string; valorCentavos: number };
+
 // Falha de infraestrutura ao falar com o gateway (rede, timeout, 4xx/5xx).
 // `retentavel`: vale tentar de novo (rede, 5xx, 429).
 export class GatewayDePagamentoError extends Error {
@@ -35,4 +39,9 @@ export abstract class GatewayDePagamento {
   abstract consultarPagamento(
     mercadoPagoPaymentId: string,
   ): Promise<PagamentoNoGateway>;
+  // Estorno total. A mesma `idempotencyKey` devolve o mesmo estorno.
+  abstract estornar(
+    mercadoPagoPaymentId: string,
+    input: EstornarInput,
+  ): Promise<EstornoNoGateway>;
 }

@@ -36,7 +36,7 @@ export type PagamentoProps = {
 const MAX_INT32 = 2_147_483_647;
 
 // Entidade pura: sem Nest, sem banco. Estados:
-// PENDENTE -> PAGO | RECUSADO | CANCELADO (finais, exceto PAGO -> ESTORNADO).
+// PENDENTE -> PAGO | RECUSADO | CANCELADO, e PAGO -> ESTORNADO.
 export class Pagamento {
   private constructor(private props: PagamentoProps) {}
 
@@ -131,6 +131,19 @@ export class Pagamento {
   recusar(agora: Date = new Date()): void {
     this.exigirPendente('recusar');
     this.mudar('RECUSADO', agora);
+  }
+
+  // Pagamento ainda não pago que deixa de valer (compensação da saga).
+  cancelar(agora: Date = new Date()): void {
+    this.exigirPendente('cancelar');
+    this.mudar('CANCELADO', agora);
+  }
+
+  estornar(agora: Date = new Date()): void {
+    if (this.status !== 'PAGO') {
+      throw new TransicaoInvalidaError(this.status, 'estornar');
+    }
+    this.mudar('ESTORNADO', agora);
   }
 
   private exigirPendente(acao: string): void {

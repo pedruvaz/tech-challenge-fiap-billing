@@ -34,6 +34,15 @@ export class InMemoryPagamentoRepository extends PagamentoRepository {
     return Promise.resolve(p ? InMemoryPagamentoRepository.copia(p) : null);
   }
 
+  buscarPorOsId(osId: string): Promise<Pagamento[]> {
+    return Promise.resolve(
+      [...this.porId.values()]
+        .filter((p) => p.osId === osId)
+        .sort((a, b) => b.criadoEm.getTime() - a.criadoEm.getTime())
+        .map((p) => InMemoryPagamentoRepository.copia(p)),
+    );
+  }
+
   buscarVigentePorOrcamentoId(orcamentoId: string): Promise<Pagamento | null> {
     const p = [...this.porId.values()].find(
       (x) => x.orcamentoId === orcamentoId && x.vigente,

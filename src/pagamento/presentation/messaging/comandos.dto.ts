@@ -1,5 +1,8 @@
-import { IsNotEmpty, IsString } from 'class-validator';
-import type { CobrarPayload } from '../../../contracts/mensagens';
+import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import type {
+  CobrarPayload,
+  EstornarPagamentoPayload,
+} from '../../../contracts/mensagens';
 
 export {
   validarPayload,
@@ -14,6 +17,16 @@ export class CobrarDto implements CobrarPayload {
   @IsString()
   @IsNotEmpty()
   orcamentoId!: string;
+}
+
+export class EstornarPagamentoDto implements EstornarPagamentoPayload {
+  @IsString()
+  @IsNotEmpty()
+  osId!: string;
+
+  @IsOptional()
+  @IsString()
+  motivo?: string;
 }
 
 function campo(payload: unknown, nome: string): string | null {

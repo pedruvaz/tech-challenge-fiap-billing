@@ -4,6 +4,8 @@ import {
   GatewayDePagamentoError,
   type CobrancaCriada,
   type CriarCobrancaInput,
+  type EstornarInput,
+  type EstornoNoGateway,
   type PagamentoNoGateway,
 } from '../../application/ports/gateway-de-pagamento';
 
@@ -13,6 +15,13 @@ import {
 export class FakeGatewayDePagamento extends GatewayDePagamento {
   readonly cobrancas = new Map<string, CriarCobrancaInput>();
   readonly pagamentos = new Map<string, PagamentoNoGateway>();
+  // Estornos por idempotencyKey (a mesma chave devolve o mesmo estorno).
+  readonly estornos = new Map<string, EstornoNoGateway>();
+  chamadasDeEstorno = 0;
+  private falhasDeEstorno: {
+    erro: GatewayDePagamentoError;
+    restantes: number;
+  } | null = null;
   private seq = 0;
 
   criarCobranca(input: CriarCobrancaInput): Promise<CobrancaCriada> {
@@ -34,6 +43,32 @@ export class FakeGatewayDePagamento extends GatewayDePagamento {
       );
     }
     return Promise.resolve({ ...pagamento });
+  }
+
+  async estornar(
+    mercadoPagoPaymentId: string,
+    { idempotencyKey }: EstornarInput,
+  ): Promise<EstornoNoGateway> {
+    this.chamadasDeEstorno++;
+    if (this.falhasDeEstorno && this.falhasDeEstorno.restantes > 0) {
+      this.falhasDeEstorno.restantes--;
+      throw this.falhasDeEstorno.erro;
+    }
+    const existente = this.estornos.get(idempotencyKey);
+    if (existente) return { ...existente };
+    const pagamento = await this.consultarPagamento(mercadoPagoPaymentId);
+    const estorno = {
+      id: `refund-${++this.seq}`,
+      valorCentavos: pagamento.valorCentavos,
+    };
+    this.estornos.set(idempotencyKey, estorno);
+    return { ...estorno };
+  }
+
+  // Faz as próximas `vezes` chamadas de `estornar` falharem com `erro`
+  // (default: todas as seguintes).
+  programarFalhaDeEstorno(erro: GatewayDePagamentoError, vezes = Infinity) {
+    this.falhasDeEstorno = { erro, restantes: vezes };
   }
 
   aprovar(pagamentoId: string): string {

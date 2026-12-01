@@ -5,10 +5,16 @@ import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { COMANDOS, FILAS, RESPOSTAS } from '../src/contracts/mensagens';
 import { InMemoryMessageBus } from '../src/messaging/adapters/in-memory/in-memory-message-bus';
+import { ProcessedMessageStore } from '../src/messaging/idempotency/processed-message.store';
+import { MessageDispatcher } from '../src/messaging/message-dispatcher';
 import { createEnvelope } from '../src/messaging/message-envelope';
 import { OutboxRelay } from '../src/messaging/outbox/outbox-relay';
 import { OrcamentoRepository } from '../src/orcamento/domain/orcamento.repository';
-import { GatewayDePagamento } from '../src/pagamento/application/ports/gateway-de-pagamento';
+import {
+  GatewayDePagamento,
+  GatewayDePagamentoError,
+} from '../src/pagamento/application/ports/gateway-de-pagamento';
+import { EstornoRepository } from '../src/pagamento/domain/estorno.repository';
 import { PagamentoRepository } from '../src/pagamento/domain/pagamento.repository';
 import { FakeGatewayDePagamento } from '../src/pagamento/infrastructure/gateway/fake-gateway-de-pagamento';
 import { calcularAssinatura } from '../src/pagamento/presentation/http/assinatura-mercado-pago';
@@ -38,6 +44,7 @@ describe('pagamento (e2e, driver memory, gateway fake, sem banco)', () => {
   let relay: OutboxRelay;
   let orcamentos: OrcamentoRepository;
   let pagamentos: PagamentoRepository;
+  let estornos: EstornoRepository;
   let gateway: FakeGatewayDePagamento;
   let seq = 0;
 
@@ -61,6 +68,7 @@ describe('pagamento (e2e, driver memory, gateway fake, sem banco)', () => {
     relay = app.get(OutboxRelay);
     orcamentos = app.get(OrcamentoRepository);
     pagamentos = app.get(PagamentoRepository);
+    estornos = app.get(EstornoRepository);
     gateway = app.get<FakeGatewayDePagamento>(GatewayDePagamento);
   });
 
@@ -260,5 +268,110 @@ describe('pagamento (e2e, driver memory, gateway fake, sem banco)', () => {
     expect(respostasDa(primeiro.sagaId, RESPOSTAS.cobrancaCriada)).toHaveLength(
       1,
     );
+  });
+
+  describe('billing.estornar-pagamento', () => {
+    async function pago() {
+      const base = await cobrar();
+      const mpId = gateway.aprovar(base.pagamentoId);
+      await webhook(mpId).expect(200);
+      await relay.flush();
+      return base;
+    }
+
+    it('estorna um pagamento pago e responde billing.pagamento-estornado', async () => {
+      const { osId, pagamentoId } = await pago();
+      const cmd = await enviar(COMANDOS.estornarPagamento, {
+        osId,
+        motivo: 'saga abortada',
+      });
+      const [resp] = respostasDa(cmd.sagaId, RESPOSTAS.pagamentoEstornado);
+      const estorno = await estornos.buscarPorPagamentoId(pagamentoId);
+      expect(resp.payload).toEqual({
+        pagamentoId,
+        osId,
+        valorEstornadoCentavos: 20000,
+        mercadoPagoRefundId: estorno?.mercadoPagoRefundId,
+      });
+      expect((await pagamentos.buscarPorId(pagamentoId))?.status).toBe(
+        'ESTORNADO',
+      );
+    });
+
+    it('estorno repetido não chama o MP de novo e responde com os mesmos dados', async () => {
+      const { osId } = await pago();
+      const primeiro = await enviar(COMANDOS.estornarPagamento, { osId });
+      const chamadas = gateway.chamadasDeEstorno;
+      const segundo = await enviar(COMANDOS.estornarPagamento, { osId });
+
+      expect(gateway.chamadasDeEstorno).toBe(chamadas);
+      const [a] = respostasDa(primeiro.sagaId, RESPOSTAS.pagamentoEstornado);
+      const [b] = respostasDa(segundo.sagaId, RESPOSTAS.pagamentoEstornado);
+      expect(b.payload).toEqual(a.payload);
+    });
+
+    it('MP falhando: o handler lança e a mensagem não é marcada como processada', async () => {
+      const { osId, pagamentoId } = await pago();
+      gateway.programarFalhaDeEstorno(
+        new GatewayDePagamentoError('MP 400', 400, false),
+      );
+      const envelope = createEnvelope(
+        COMANDOS.estornarPagamento,
+        { osId },
+        { sagaId: `saga-falha-${++seq}`, correlationId: 'c' },
+      );
+      const dispatcher = app.get(MessageDispatcher);
+      const processadas = app.get(ProcessedMessageStore);
+
+      await expect(dispatcher.dispatch(envelope)).rejects.toBeInstanceOf(
+        GatewayDePagamentoError,
+      );
+      expect(await processadas.has(envelope.messageId)).toBe(false);
+      expect((await pagamentos.buscarPorId(pagamentoId))?.status).toBe('PAGO');
+      await relay.flush();
+      expect(respostasDa(envelope.sagaId)).toHaveLength(0);
+
+      // Entrega seguinte (redrive/retry do SQS) com o MP de volta: conclui.
+      gateway.programarFalhaDeEstorno(
+        new GatewayDePagamentoError('x', 503, true),
+        0,
+      );
+      await dispatcher.dispatch(envelope);
+      await relay.flush();
+      expect(
+        respostasDa(envelope.sagaId, RESPOSTAS.pagamentoEstornado),
+      ).toHaveLength(1);
+    });
+
+    it('OS sem pagamento responde pagamento-estornado com valor 0', async () => {
+      const cmd = await enviar(COMANDOS.estornarPagamento, {
+        osId: 'os-sem-pagamento',
+      });
+      const [resp] = respostasDa(cmd.sagaId, RESPOSTAS.pagamentoEstornado);
+      expect(resp.payload).toEqual({
+        pagamentoId: null,
+        osId: 'os-sem-pagamento',
+        valorEstornadoCentavos: 0,
+        mercadoPagoRefundId: null,
+      });
+    });
+
+    it('OS com pagamento pendente: cancela e responde valor 0', async () => {
+      const { osId, pagamentoId } = await cobrar();
+      const cmd = await enviar(COMANDOS.estornarPagamento, { osId });
+      const [resp] = respostasDa(cmd.sagaId, RESPOSTAS.pagamentoEstornado);
+      expect(resp.payload).toMatchObject({
+        pagamentoId,
+        valorEstornadoCentavos: 0,
+      });
+      expect((await pagamentos.buscarPorId(pagamentoId))?.status).toBe(
+        'CANCELADO',
+      );
+    });
+
+    it('payload inválido responde billing.estorno-falhou', async () => {
+      const cmd = await enviar(COMANDOS.estornarPagamento, {});
+      expect(respostasDa(cmd.sagaId, RESPOSTAS.estornoFalhou)).toHaveLength(1);
+    });
   });
 });

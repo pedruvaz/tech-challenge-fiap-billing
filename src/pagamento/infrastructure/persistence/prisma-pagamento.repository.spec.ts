@@ -8,6 +8,7 @@ function setup() {
       upsert: jest.fn().mockResolvedValue(undefined),
       findUnique: jest.fn(),
       findFirst: jest.fn(),
+      findMany: jest.fn(),
     },
   };
   const prisma = { client } as unknown as PrismaService;
@@ -83,5 +84,15 @@ describe('PrismaPagamentoRepository', () => {
     });
     client.pagamento.findFirst.mockResolvedValueOnce(null);
     expect(await repo.buscarVigentePorOrcamentoId('orc-2')).toBeNull();
+  });
+
+  it('buscarPorOsId lista do mais recente ao mais antigo', async () => {
+    const { repo, client } = setup();
+    client.pagamento.findMany.mockResolvedValueOnce([row(), row()]);
+    expect(await repo.buscarPorOsId('os-1')).toHaveLength(2);
+    expect(client.pagamento.findMany).toHaveBeenCalledWith({
+      where: { osId: 'os-1' },
+      orderBy: { criadoEm: 'desc' },
+    });
   });
 });

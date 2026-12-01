@@ -41,6 +41,14 @@ export class PrismaPagamentoRepository extends PagamentoRepository {
     return row ? this.paraDominio(row) : null;
   }
 
+  async buscarPorOsId(osId: string): Promise<Pagamento[]> {
+    const rows = await this.prisma.client.pagamento.findMany({
+      where: { osId },
+      orderBy: { criadoEm: 'desc' },
+    });
+    return rows.map((row) => this.paraDominio(row));
+  }
+
   async buscarVigentePorOrcamentoId(
     orcamentoId: string,
   ): Promise<Pagamento | null> {

@@ -6,9 +6,11 @@ import {
   saga,
 } from '../../orcamento/testing/helpers';
 import { CobrarUseCase } from '../application/use-cases/cobrar.use-case';
+import { EstornarPagamentoUseCase } from '../application/use-cases/estornar-pagamento.use-case';
 import { ProcessarWebhookUseCase } from '../application/use-cases/processar-webhook.use-case';
 import { Pagamento } from '../domain/pagamento.entity';
 import { FakeGatewayDePagamento } from '../infrastructure/gateway/fake-gateway-de-pagamento';
+import { InMemoryEstornoRepository } from '../infrastructure/persistence/in-memory-estorno.repository';
 import { InMemoryPagamentoRepository } from '../infrastructure/persistence/in-memory-pagamento.repository';
 
 export { respostas, saga } from '../../orcamento/testing/helpers';
@@ -30,7 +32,17 @@ export function criarAmbientePagamento() {
   const base = criarAmbienteOrcamento();
   const outbox: InMemoryOutboxStore = base.outbox;
   const pagamentos = new InMemoryPagamentoRepository();
+  const estornos = new InMemoryEstornoRepository();
   const gateway = new FakeGatewayDePagamento();
+  const esperas: number[] = [];
+  const config = {
+    maxTentativas: 3,
+    backoffMs: 500,
+    sleep: (ms: number) => {
+      esperas.push(ms);
+      return Promise.resolve();
+    },
+  };
   const cobrar = new CobrarUseCase(
     pagamentos,
     base.repo,
@@ -43,6 +55,15 @@ export function criarAmbientePagamento() {
     gateway,
     outbox,
     base.uow,
+  );
+
+  const estornar = new EstornarPagamentoUseCase(
+    pagamentos,
+    estornos,
+    gateway,
+    outbox,
+    base.uow,
+    config,
   );
 
   async function orcamentoAprovado(
@@ -59,8 +80,29 @@ export function criarAmbientePagamento() {
     outbox,
     pagamentos,
     gateway,
+    estornos,
+    esperas,
     cobrar,
     webhook,
+    estornar,
     orcamentoAprovado,
   };
+}
+
+// Cobra e confirma o pagamento de um orçamento aprovado.
+export async function pagamentoPago(
+  env: ReturnType<typeof criarAmbientePagamento>,
+) {
+  const orcamento = await env.orcamentoAprovado();
+  const { pagamento } = await env.cobrar.executar({
+    osId: orcamento.osId,
+    orcamentoId: orcamento.id,
+    ...saga,
+  });
+  const mercadoPagoPaymentId = env.gateway.aprovar(pagamento.id);
+  await env.webhook.executar(mercadoPagoPaymentId);
+  for (const { envelope } of await env.outbox.pullPending(100)) {
+    await env.outbox.markPublished(envelope.messageId);
+  }
+  return { orcamento, pagamentoId: pagamento.id, mercadoPagoPaymentId };
 }

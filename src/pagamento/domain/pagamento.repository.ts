@@ -4,6 +4,7 @@ import type { Pagamento } from './pagamento.entity';
 export abstract class PagamentoRepository {
   abstract salvar(pagamento: Pagamento): Promise<void>;
   abstract buscarPorId(id: string): Promise<Pagamento | null>;
+  abstract buscarPorOsId(osId: string): Promise<Pagamento[]>;
   // Pagamento vigente (PENDENTE ou PAGO) do orçamento, se houver.
   abstract buscarVigentePorOrcamentoId(
     orcamentoId: string,

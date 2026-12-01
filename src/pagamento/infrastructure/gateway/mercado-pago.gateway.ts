@@ -5,6 +5,8 @@ import {
   GatewayDePagamentoError,
   type CobrancaCriada,
   type CriarCobrancaInput,
+  type EstornarInput,
+  type EstornoNoGateway,
   type PagamentoNoGateway,
 } from '../../application/ports/gateway-de-pagamento';
 import {
@@ -15,6 +17,7 @@ import {
 const API = 'https://api.mercadopago.com';
 
 type PreferenciaResposta = { init_point?: string; sandbox_init_point?: string };
+type EstornoResposta = { id: number | string; amount: number };
 type PagamentoResposta = {
   id: number | string;
   status: string;
@@ -75,6 +78,23 @@ export class MercadoPagoGateway extends GatewayDePagamento {
       status: pagamento.status,
       externalReference: pagamento.external_reference ?? null,
       valorCentavos: Math.round(pagamento.transaction_amount * 100),
+    };
+  }
+
+  async estornar(
+    mercadoPagoPaymentId: string,
+    { idempotencyKey }: EstornarInput,
+  ): Promise<EstornoNoGateway> {
+    // Sem corpo: estorno total.
+    const estorno = await this.requisitar<EstornoResposta>(
+      'POST',
+      `/v1/payments/${encodeURIComponent(mercadoPagoPaymentId)}/refunds`,
+      undefined,
+      idempotencyKey,
+    );
+    return {
+      id: String(estorno.id),
+      valorCentavos: Math.round(estorno.amount * 100),
     };
   }
 
