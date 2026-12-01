@@ -21,6 +21,13 @@ export function logMixin(): Record<string, unknown> {
   return fields;
 }
 
+// O token de aprovação viaja na query string do link do e-mail: o log da
+// requisição registra só o caminho.
+export function urlSemQuery(url: string): string {
+  const i = url.indexOf('?');
+  return i === -1 ? url : url.slice(0, i);
+}
+
 @Module({
   imports: [
     PinoLoggerModule.forRoot({
@@ -43,7 +50,11 @@ export function logMixin(): Record<string, unknown> {
         redact: ['req.headers.authorization'],
         serializers: {
           req(req: { id: string; method: string; url: string }) {
-            return { id: req.id, method: req.method, url: req.url };
+            return {
+              id: req.id,
+              method: req.method,
+              url: urlSemQuery(req.url),
+            };
           },
         },
       },

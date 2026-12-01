@@ -1,5 +1,6 @@
 import { novoOrcamento } from '../../testing/helpers';
-import { LogNotificador } from './log-notificador';
+import { Logger } from '@nestjs/common';
+import { LogNotificador, mascararToken } from './log-notificador';
 import { escapeHtml, formatarReais } from './html';
 
 const send = jest.fn();
@@ -46,10 +47,24 @@ describe('ResendNotificador', () => {
 });
 
 describe('LogNotificador', () => {
-  it('não envia nada, só registra', async () => {
+  it('não envia nada, só registra: destinatário e orçamento, sem o token', async () => {
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+    const p = pedido();
     await expect(
-      new LogNotificador().enviarParaAprovacao(pedido()),
+      new LogNotificador().enviarParaAprovacao(p),
     ).resolves.toBeUndefined();
+    const msg = String(log.mock.calls[0][0]);
+    expect(msg).toContain('maria@example.com');
+    expect(msg).toContain(p.orcamento.id);
+    expect(msg).toContain('token=***');
+    expect(msg).not.toContain('token=t&');
+    log.mockRestore();
+  });
+
+  it('mascara o valor do token nos links', () => {
+    expect(mascararToken('http://x/a?token=abc%20d&acao=aprovar')).toBe(
+      'http://x/a?token=***&acao=aprovar',
+    );
   });
 });
 

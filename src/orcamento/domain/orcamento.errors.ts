@@ -2,6 +2,7 @@ export type OrcamentoErrorCode =
   | 'ORCAMENTO_INVALIDO'
   | 'ORCAMENTO_NAO_ENCONTRADO'
   | 'TRANSICAO_INVALIDA'
+  | 'ORCAMENTO_ATIVO_EXISTENTE'
   | 'TOKEN_INVALIDO'
   | 'TOKEN_EXPIRADO';
 
@@ -48,5 +49,15 @@ export class TokenInvalidoError extends OrcamentoError {
 export class TokenExpiradoError extends OrcamentoError {
   constructor() {
     super('TOKEN_EXPIRADO', 'Link expirado');
+  }
+}
+
+// Violação do índice único parcial: já existe orçamento ativo para a OS.
+export class OrcamentoAtivoExistenteError extends OrcamentoError {
+  constructor(osId: string) {
+    super(
+      'ORCAMENTO_ATIVO_EXISTENTE',
+      `A OS '${osId}' já tem um orçamento ativo`,
+    );
   }
 }

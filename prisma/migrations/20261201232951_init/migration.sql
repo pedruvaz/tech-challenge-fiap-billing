@@ -48,6 +48,7 @@ CREATE TABLE "outbox_message" (
     "envelope" JSONB NOT NULL,
     "criado_em" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "publicado_em" TIMESTAMP(3),
+    "bloqueado_ate" TIMESTAMP(3),
 
     CONSTRAINT "outbox_message_pkey" PRIMARY KEY ("id")
 );
@@ -65,6 +66,9 @@ CREATE UNIQUE INDEX "orcamento_token_aprovacao_key" ON "orcamento"("token_aprova
 
 -- CreateIndex
 CREATE INDEX "orcamento_os_id_idx" ON "orcamento"("os_id");
+
+-- Índice único parcial (não modelável no schema.prisma): um orçamento ativo por OS.
+CREATE UNIQUE INDEX "orcamento_os_id_ativo_key" ON "orcamento"("os_id") WHERE "status" IN ('PENDENTE_APROVACAO','APROVADO');
 
 -- CreateIndex
 CREATE INDEX "orcamento_item_orcamento_id_idx" ON "orcamento_item"("orcamento_id");

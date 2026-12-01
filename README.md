@@ -30,6 +30,10 @@ Módulo `src/pagamento` (mesma estrutura em camadas). `billing.cobrar` cria um `
 
 Observações: o botão "Simular notificação" do painel envia um `data.id` fictício, que o Mercado Pago não encontra na consulta (o Billing responde 500); use um pagamento real de teste. Em produção, sem `MERCADO_PAGO_WEBHOOK_SECRET` o webhook é recusado.
 
+## Limitações conhecidas
+
+- A idempotência do dispatcher (`ProcessedMessageStore`) é gravada fora da transação do handler: uma queda entre os dois pode reprocessar a mensagem.
+
 ## Arquitetura
 
 Uma fila de comandos por serviço, uma fila de respostas para o orquestrador e uma DLQ por redrive.
@@ -104,7 +108,7 @@ Ver `.env.example`.
 | `MESSAGING_INBOUND_QUEUE_URL` | - | URL da fila de entrada (sqs) |
 | `MESSAGING_QUEUE_<NOME>` | - | URL de cada fila de destino (sqs) |
 | `OUTBOX_POLL_INTERVAL_MS` | `1000` | intervalo do relay do outbox |
-| `DATABASE_URL` | - | Postgres; sem ela o serviço usa tudo em memória |
+| `DATABASE_URL` | - | Postgres; sem ela o serviço usa tudo em memória (com `NODE_ENV=production` é obrigatória: o boot falha sem ela) |
 | `APP_URL` | `http://localhost:3000` | base pública dos links de aprovar/recusar do e-mail |
 | `RESEND_API_KEY` | - | habilita o e-mail via Resend; sem ela só loga |
 | `EMAIL_FROM` | `Oficina <onboarding@resend.dev>` | remetente do e-mail |

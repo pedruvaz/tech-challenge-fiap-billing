@@ -9,6 +9,8 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  Max,
+  MaxLength,
   Min,
   ValidateNested,
   validateSync,
@@ -24,39 +26,49 @@ import type {
 // Classes de validação dos payloads dos comandos. Implementam os tipos de
 // src/contracts, que continuam sendo a fonte do formato.
 
+// Limite do INTEGER do Postgres (colunas de quantidade e preço).
+const MAX_INT32 = 2_147_483_647;
+
 export class ItemDto implements ItemPayload {
   @IsIn(['SERVICO', 'PECA'])
   tipo!: TipoItem;
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(100)
   referenciaId!: string;
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(500)
   descricao!: string;
 
   @IsInt()
   @Min(1)
+  @Max(MAX_INT32)
   quantidade!: number;
 
   @IsInt()
   @Min(0)
+  @Max(MAX_INT32)
   precoUnitarioCentavos!: number;
 }
 
 export class ClienteDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(200)
   nome!: string;
 
   @IsEmail()
+  @MaxLength(320)
   email!: string;
 }
 
 export class GerarOrcamentoDto implements GerarOrcamentoPayload {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(100)
   osId!: string;
 
   @IsObject()
@@ -74,10 +86,12 @@ export class GerarOrcamentoDto implements GerarOrcamentoPayload {
 export class CancelarOrcamentoDto implements CancelarOrcamentoPayload {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(100)
   osId!: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(500)
   motivo?: string;
 }
 

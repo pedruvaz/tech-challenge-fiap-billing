@@ -44,6 +44,10 @@ model Orcamento {
   itens              OrcamentoItem[]
 
   @@index([osId])
+  // Também existe, só na migration (o Prisma não modela índice parcial), o
+  // índice único parcial "orcamento_os_id_ativo_key" em (os_id) WHERE status IN
+  // ('PENDENTE_APROVACAO','APROVADO'): garante um orçamento ativo por OS.
+  // Não rode `prisma migrate dev` sem conferir que ele não o remove.
   @@map("orcamento")
 }
 
@@ -71,6 +75,9 @@ model OutboxMessage {
   envelope    Json
   criadoEm    DateTime  @default(now()) @map("criado_em")
   publicadoEm DateTime? @map("publicado_em")
+  // Lease de quem está publicando (várias réplicas do relay): ver
+  // PrismaOutboxStore.pullPending.
+  bloqueadoAte DateTime? @map("bloqueado_ate")
 
   @@index([publicadoEm, id])
   @@map("outbox_message")

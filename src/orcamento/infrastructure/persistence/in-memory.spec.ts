@@ -1,3 +1,4 @@
+import { OrcamentoAtivoExistenteError } from '../../domain/orcamento.errors';
 import { novoOrcamento } from '../../testing/helpers';
 import { InMemoryOrcamentoRepository } from './in-memory-orcamento.repository';
 import { InMemoryUnitOfWork } from './in-memory-unit-of-work';
@@ -24,6 +25,51 @@ describe('InMemoryOrcamentoRepository', () => {
     c.cancelar();
     await repo.salvar(c);
     expect((await repo.buscarAtivoPorOsId('os-1'))?.id).toBe(a.id);
+  });
+});
+
+describe('InMemoryOrcamentoRepository (concorrência)', () => {
+  it('atualizar é compare-and-set: de duas transições a partir do mesmo estado lido, só uma vence', async () => {
+    const repo = new InMemoryOrcamentoRepository();
+    const o = novoOrcamento();
+    await repo.salvar(o);
+
+    const leituraA = (await repo.buscarPorId(o.id))!;
+    const leituraB = (await repo.buscarPorId(o.id))!;
+    leituraA.aprovar();
+    leituraB.recusar('caro');
+
+    await expect(repo.atualizar(leituraA, 'PENDENTE_APROVACAO')).resolves.toBe(
+      true,
+    );
+    await expect(repo.atualizar(leituraB, 'PENDENTE_APROVACAO')).resolves.toBe(
+      false,
+    );
+    const final = await repo.buscarPorId(o.id);
+    expect(final?.status).toBe('APROVADO');
+    expect(final?.motivoRecusa).toBeUndefined();
+  });
+
+  it('atualizar de orçamento inexistente devolve false', async () => {
+    const repo = new InMemoryOrcamentoRepository();
+    await expect(
+      repo.atualizar(novoOrcamento(), 'PENDENTE_APROVACAO'),
+    ).resolves.toBe(false);
+  });
+
+  it('salvar rejeita um segundo orçamento ativo na mesma OS, mas aceita inativos', async () => {
+    const repo = new InMemoryOrcamentoRepository();
+    const a = novoOrcamento({ osId: 'os-1' });
+    await repo.salvar(a);
+    await expect(repo.salvar(novoOrcamento({ osId: 'os-1' }))).rejects.toThrow(
+      OrcamentoAtivoExistenteError,
+    );
+
+    const cancelado = novoOrcamento({ osId: 'os-1' });
+    cancelado.cancelar();
+    await expect(repo.salvar(cancelado)).resolves.toBeUndefined();
+    // regravar o próprio ativo não conflita consigo mesmo
+    await expect(repo.salvar(a)).resolves.toBeUndefined();
   });
 });
 

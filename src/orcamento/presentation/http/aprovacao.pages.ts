@@ -73,3 +73,35 @@ export function paginaErro(mensagem: string): string {
     `<h1>Não foi possível concluir</h1><p>${escapeHtml(mensagem)}</p>`,
   );
 }
+
+export function paginaExpirado(): string {
+  return layout(
+    'Link expirado',
+    `<h1>Link expirado</h1>
+<p>O prazo para responder a este orçamento terminou. Fale com a oficina para receber um novo link.</p>`,
+  );
+}
+
+const DECISAO: Record<
+  Exclude<Orcamento['status'], 'PENDENTE_APROVACAO'>,
+  string
+> = {
+  APROVADO: 'aprovado',
+  RECUSADO: 'recusado',
+  CANCELADO: 'cancelado',
+};
+
+// Orçamento que não está mais pendente: informa a decisão já tomada em vez do
+// formulário de confirmação.
+export function paginaDecisaoTomada(orcamento: Orcamento): string {
+  const decisao =
+    orcamento.status === 'PENDENTE_APROVACAO'
+      ? 'pendente'
+      : DECISAO[orcamento.status];
+  return layout(
+    'Orçamento já respondido',
+    `<h1>Este orçamento já foi ${escapeHtml(decisao)}</h1>
+<p>OS <strong>#${escapeHtml(orcamento.osId.slice(0, 8).toUpperCase())}</strong> — ${formatarReais(orcamento.valorTotalCentavos)}</p>
+<p class="muted">Nenhuma ação é necessária. Em caso de dúvida, fale com a oficina.</p>`,
+  );
+}
