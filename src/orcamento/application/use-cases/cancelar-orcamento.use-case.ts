@@ -7,6 +7,7 @@ import {
 import { OutboxStore } from '../../../messaging/outbox/outbox.store';
 import { OrcamentoRepository } from '../../domain/orcamento.repository';
 import { UnitOfWork } from '../ports/unit-of-work';
+import { persistirTransicao } from '../transicao';
 import { responder, type ContextoSaga } from '../resposta';
 
 export type CancelarOrcamentoInput = CancelarOrcamentoPayload & ContextoSaga;
@@ -26,13 +27,18 @@ export class CancelarOrcamentoUseCase {
     return this.uow.run(async () => {
       const orcamentos = await this.repo.listar({ osId: input.osId });
       // Prioriza o ativo; depois um já cancelado; por fim o mais recente
-      // (RECUSADO, que a entidade não deixa cancelar).
+      // (RECUSADO: cancelar é no-op, a compensação já está satisfeita).
       const alvo =
         orcamentos.find((o) => o.ativo) ??
         orcamentos.find((o) => o.status === 'CANCELADO') ??
         orcamentos[0];
 
-      if (alvo?.cancelar()) await this.repo.salvar(alvo);
+      if (alvo) {
+        const anterior = alvo.status;
+        if (alvo.cancelar()) {
+          await persistirTransicao(this.repo, alvo, anterior, 'cancelar');
+        }
+      }
 
       await responder<OrcamentoCanceladoPayload>(
         this.outbox,

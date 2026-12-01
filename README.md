@@ -16,6 +16,10 @@ Resumo; a documentação completa é o KAN-103. Contrato de mensagens: [docs/con
 - Persistência: com `DATABASE_URL`, Postgres (tabelas `orcamento`, `orcamento_item`, `outbox_message`, `processed_message`); sem ela, tudo em memória. Migrations em `prisma/migrations` (`npx prisma migrate deploy`; em produção, `k8s/jobs/30-migrate-job.yaml`).
 - HTTP (Swagger em `/docs`): `GET /orcamentos/:id`, `GET /orcamentos?osId=`, e o fluxo do link do e-mail (`GET /aprovacao/confirmar`, `POST /aprovacao/processar`), igual ao do app-oficina. Rotas públicas; a autenticação é do API Gateway (KAN-90).
 
+## Limitações conhecidas
+
+- A idempotência do dispatcher (`ProcessedMessageStore`) é gravada fora da transação do handler: uma queda entre os dois pode reprocessar a mensagem.
+
 ## Arquitetura
 
 Uma fila de comandos por serviço, uma fila de respostas para o orquestrador e uma DLQ por redrive.
@@ -90,7 +94,7 @@ Ver `.env.example`.
 | `MESSAGING_INBOUND_QUEUE_URL` | - | URL da fila de entrada (sqs) |
 | `MESSAGING_QUEUE_<NOME>` | - | URL de cada fila de destino (sqs) |
 | `OUTBOX_POLL_INTERVAL_MS` | `1000` | intervalo do relay do outbox |
-| `DATABASE_URL` | - | Postgres; sem ela o serviço usa tudo em memória |
+| `DATABASE_URL` | - | Postgres; sem ela o serviço usa tudo em memória (com `NODE_ENV=production` é obrigatória: o boot falha sem ela) |
 | `APP_URL` | `http://localhost:3000` | base pública dos links de aprovar/recusar do e-mail |
 | `RESEND_API_KEY` | - | habilita o e-mail via Resend; sem ela só loga |
 | `EMAIL_FROM` | `Oficina <onboarding@resend.dev>` | remetente do e-mail |

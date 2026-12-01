@@ -48,6 +48,7 @@ const MAX_INT32 = 2_147_483_647;
 
 // Entidade pura: sem Nest, sem banco. Estados:
 // PENDENTE_APROVACAO -> APROVADO | RECUSADO | CANCELADO, e APROVADO -> CANCELADO.
+// Cancelar um RECUSADO é no-op.
 export class Orcamento {
   private constructor(private props: OrcamentoProps) {}
 
@@ -73,14 +74,21 @@ export class Orcamento {
           `Item ${i}: preço deve ser inteiro (centavos) e não negativo`,
         );
       }
+      if (
+        item.quantidade > MAX_INT32 ||
+        item.precoUnitarioCentavos > MAX_INT32 ||
+        item.quantidade * item.precoUnitarioCentavos > MAX_INT32
+      ) {
+        throw new OrcamentoInvalidoError(
+          `Item ${i}: quantidade x preço acima do limite suportado`,
+        );
+      }
     });
     const total = Orcamento.somar(novo.itens);
     if (total > MAX_INT32) {
       throw new OrcamentoInvalidoError('Valor total acima do limite suportado');
     }
     const agora = novo.agora ?? new Date();
-    const expira = new Date(agora);
-    expira.setDate(expira.getDate() + VALIDADE_TOKEN_DIAS);
     return new Orcamento({
       id: randomUUID(),
       osId: novo.osId,
@@ -89,8 +97,8 @@ export class Orcamento {
       itens: novo.itens.map((i) => ({ ...i })),
       valorTotalCentavos: total,
       status: 'PENDENTE_APROVACAO',
-      tokenAprovacao: randomBytes(32).toString('base64url'),
-      tokenExpiraEm: expira,
+      tokenAprovacao: Orcamento.novoToken(),
+      tokenExpiraEm: Orcamento.validadeDoToken(agora),
       sagaId: novo.sagaId,
       correlationId: novo.correlationId,
       criadoEm: agora,
@@ -103,6 +111,16 @@ export class Orcamento {
       ...props,
       itens: props.itens.map((i) => ({ ...i })),
     });
+  }
+
+  private static novoToken(): string {
+    return randomBytes(32).toString('base64url');
+  }
+
+  private static validadeDoToken(agora: Date): Date {
+    const expira = new Date(agora);
+    expira.setDate(expira.getDate() + VALIDADE_TOKEN_DIAS);
+    return expira;
   }
 
   private static somar(itens: ItemOrcamento[]): number {
@@ -175,11 +193,18 @@ export class Orcamento {
     this.mudar('RECUSADO', agora);
   }
 
-  // Idempotente: devolve false (sem mudança) se já estava cancelado.
+  // Gera um token novo (e renova o prazo) de um orçamento ainda pendente.
+  renovarToken(agora: Date = new Date()): void {
+    this.exigirPendente('renovar o token de');
+    this.props.tokenAprovacao = Orcamento.novoToken();
+    this.props.tokenExpiraEm = Orcamento.validadeDoToken(agora);
+    this.props.atualizadoEm = agora;
+  }
+
+  // Idempotente: devolve false (sem mudança) se já estava cancelado ou
+  // recusado (a compensação já está satisfeita: não há o que desfazer).
   cancelar(agora: Date = new Date()): boolean {
-    if (this.status === 'CANCELADO') return false;
-    if (this.status === 'RECUSADO')
-      throw new TransicaoInvalidaError(this.status, 'cancelar');
+    if (this.status === 'CANCELADO' || this.status === 'RECUSADO') return false;
     this.mudar('CANCELADO', agora);
     return true;
   }

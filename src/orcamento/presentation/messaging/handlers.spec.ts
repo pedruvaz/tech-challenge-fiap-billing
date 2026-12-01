@@ -75,6 +75,57 @@ describe('GerarOrcamentoHandler', () => {
     },
   );
 
+  it.each([
+    ['quantidade acima de int32', { quantidade: 2_147_483_648 }],
+    ['preço acima de int32', { precoUnitarioCentavos: 2_147_483_648 }],
+    ['descrição longa demais', { descricao: 'x'.repeat(501) }],
+    ['referenciaId longo demais', { referenciaId: 'x'.repeat(101) }],
+  ])('item com %s responde orcamento-falhou (nunca DLQ)', async (_n, over) => {
+    const { gerarHandler, outbox, repo } = setup();
+    await expect(
+      gerarHandler.handle(
+        comando(COMANDOS.gerarOrcamento, {
+          ...payloadValido,
+          itens: [{ ...itens[0], ...over }],
+        }),
+      ),
+    ).resolves.toBeUndefined();
+    expect(await repo.listar({})).toHaveLength(0);
+    const [env] = await respostas(outbox);
+    expect(env.type).toBe(RESPOSTAS.orcamentoFalhou);
+  });
+
+  it.each([
+    [
+      'nome longo demais',
+      { cliente: { nome: 'x'.repeat(201), email: 'm@e.com' } },
+    ],
+    [
+      'e-mail longo demais',
+      { cliente: { nome: 'M', email: `${'a'.repeat(320)}@example.com` } },
+    ],
+    ['osId longo demais', { osId: 'x'.repeat(101) }],
+  ])('%s responde orcamento-falhou', async (_n, over) => {
+    const { gerarHandler, outbox } = setup();
+    await gerarHandler.handle(
+      comando(COMANDOS.gerarOrcamento, { ...payloadValido, ...over }),
+    );
+    expect((await respostas(outbox))[0].type).toBe(RESPOSTAS.orcamentoFalhou);
+  });
+
+  it('quantidade x preço do item acima do limite (ambos válidos isolados) responde orcamento-falhou', async () => {
+    const { gerarHandler, outbox } = setup();
+    await gerarHandler.handle(
+      comando(COMANDOS.gerarOrcamento, {
+        ...payloadValido,
+        itens: [
+          { ...itens[0], quantidade: 50_000, precoUnitarioCentavos: 50_000 },
+        ],
+      }),
+    );
+    expect((await respostas(outbox))[0].type).toBe(RESPOSTAS.orcamentoFalhou);
+  });
+
   it('erro de domínio vira orcamento-falhou; outros erros propagam', async () => {
     const { gerarHandler, gerar, outbox } = setup();
     const grande = {
@@ -117,7 +168,7 @@ describe('CancelarOrcamentoHandler', () => {
     expect(env.payload).toMatchObject({ osId: null });
   });
 
-  it('orçamento recusado: responde falha (transição inválida); erro genérico propaga', async () => {
+  it('orçamento recusado: responde cancelado (já satisfeito); erro genérico propaga', async () => {
     const { gerarHandler, cancelarHandler, repo, outbox } = setup();
     await gerarHandler.handle(comando(COMANDOS.gerarOrcamento, payloadValido));
     const [o] = await repo.listar({});
@@ -128,8 +179,9 @@ describe('CancelarOrcamentoHandler', () => {
       comando(COMANDOS.cancelarOrcamento, { osId: 'os-1' }),
     );
     expect((await respostas(outbox)).at(-1)?.type).toBe(
-      RESPOSTAS.orcamentoFalhou,
+      RESPOSTAS.orcamentoCancelado,
     );
+    expect((await repo.buscarPorId(o.id))?.status).toBe('RECUSADO');
 
     jest.spyOn(repo, 'listar').mockRejectedValue(new Error('banco caiu'));
     await expect(

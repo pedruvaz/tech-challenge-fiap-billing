@@ -28,6 +28,18 @@ describe('Orcamento', () => {
       { itens: [{ ...itens[0], precoUnitarioCentavos: 1.5 }] },
     ],
     [
+      'quantidade acima de int32',
+      { itens: [{ ...itens[0], quantidade: 2_147_483_648 }] },
+    ],
+    [
+      'quantidade x preço do item acima de int32',
+      {
+        itens: [
+          { ...itens[0], quantidade: 50_000, precoUnitarioCentavos: 50_000 },
+        ],
+      },
+    ],
+    [
       'total acima de int32',
       {
         itens: [
@@ -68,10 +80,23 @@ describe('Orcamento', () => {
     expect(aprovado.status).toBe('CANCELADO');
   });
 
-  it('não cancela orçamento recusado', () => {
+  it('cancelar um recusado é no-op (compensação já satisfeita)', () => {
     const o = novoOrcamento();
     o.recusar(undefined);
-    expect(() => o.cancelar()).toThrow(TransicaoInvalidaError);
+    expect(o.cancelar()).toBe(false);
+    expect(o.status).toBe('RECUSADO');
+  });
+
+  it('renova o token e o prazo só de orçamento pendente', () => {
+    const o = novoOrcamento({ agora: new Date('2026-01-01T00:00:00Z') });
+    const antigo = o.tokenAprovacao;
+    const depois = new Date('2026-03-01T00:00:00Z');
+    expect(o.tokenExpirado(depois)).toBe(true);
+    o.renovarToken(depois);
+    expect(o.tokenAprovacao).not.toBe(antigo);
+    expect(o.tokenExpirado(depois)).toBe(false);
+    o.aprovar();
+    expect(() => o.renovarToken()).toThrow(TransicaoInvalidaError);
   });
 
   it('reconstitui sem aliasing dos itens', () => {

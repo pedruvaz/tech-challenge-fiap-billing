@@ -1,4 +1,5 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { OrcamentoAtivoExistenteError } from '../../domain/orcamento.errors';
 import { novoOrcamento } from '../../testing/helpers';
 import { PrismaOrcamentoRepository } from './prisma-orcamento.repository';
 import { PrismaUnitOfWork } from './prisma-unit-of-work';
@@ -7,6 +8,7 @@ function setup() {
   const client = {
     orcamento: {
       upsert: jest.fn().mockResolvedValue(undefined),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUnique: jest.fn(),
       findFirst: jest.fn(),
       findMany: jest.fn(),
@@ -60,6 +62,37 @@ describe('PrismaOrcamentoRepository', () => {
     });
     expect(arg.create.valorTotalCentavos).toBe(20000);
     expect(arg.update).toEqual({ status: 'RECUSADO', motivoRecusa: 'caro' });
+  });
+
+  it('salvar traduz P2002 (índice único parcial) em OrcamentoAtivoExistenteError', async () => {
+    const { repo, client } = setup();
+    client.orcamento.upsert.mockRejectedValueOnce(
+      Object.assign(new Error('unique'), { code: 'P2002' }),
+    );
+    await expect(repo.salvar(novoOrcamento())).rejects.toThrow(
+      OrcamentoAtivoExistenteError,
+    );
+    const outro = new Error('banco caiu');
+    client.orcamento.upsert.mockRejectedValueOnce(outro);
+    await expect(repo.salvar(novoOrcamento())).rejects.toBe(outro);
+  });
+
+  it('atualizar é condicional ao status esperado (updateMany) e informa se atualizou', async () => {
+    const { repo, client } = setup();
+    const o = novoOrcamento();
+    o.recusar('caro');
+
+    await expect(repo.atualizar(o, 'PENDENTE_APROVACAO')).resolves.toBe(true);
+    const arg = client.orcamento.updateMany.mock.calls[0][0];
+    expect(arg.where).toEqual({ id: o.id, status: 'PENDENTE_APROVACAO' });
+    expect(arg.data).toMatchObject({
+      status: 'RECUSADO',
+      motivoRecusa: 'caro',
+      tokenAprovacao: o.tokenAprovacao,
+    });
+
+    client.orcamento.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(repo.atualizar(o, 'PENDENTE_APROVACAO')).resolves.toBe(false);
   });
 
   it('salvar grava motivo nulo quando não há', async () => {
