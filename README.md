@@ -1,8 +1,20 @@
 # billing
 
-Template de microsserviço do Tech Challenge FIAP (Fase 4). NestJS 11 + TypeScript, mensageria por SQS, pronto para participar da saga orquestrada (o orquestrador fica no OS Service).
+Serviço Billing do Tech Challenge FIAP (Fase 4): gera o orçamento da OS, envia ao cliente para aprovação e participa da saga orquestrada (o orquestrador fica no OS Service). NestJS 11 + TypeScript, mensageria por SQS, Postgres via Prisma 7. Nasceu do template de microsserviço.
 
-O template é agnóstico de banco. Outbox e idempotência são portas com implementação em memória; cada serviço implementa o adapter do banco dele (Postgres no Billing, DynamoDB na Execução). Quem usa o template programa contra interfaces e nunca toca no SDK da AWS.
+Outbox e idempotência são portas com implementação em memória (dev e testes) e em Postgres (quando há `DATABASE_URL`). O código programa contra interfaces e nunca toca no SDK da AWS.
+
+## Domínio de orçamento
+
+Resumo; a documentação completa é o KAN-103. Contrato de mensagens: [docs/contrato-mensagens.md](docs/contrato-mensagens.md) (PROPOSTA, pendente de validação no KAN-84; nomes e tipos em `src/contracts/`).
+
+- Clean Architecture em `src/orcamento/{domain,application,infrastructure,presentation}`: entidade `Orcamento` pura, portas (`OrcamentoRepository`, `UnitOfWork`, `NotificadorDeOrcamento`), casos de uso (Gerar, Aprovar, Recusar, Cancelar, Consultar) e handlers de mensagem.
+- Comandos: `billing.gerar-orcamento` e `billing.cancelar-orcamento` (fila `billing.commands`). Respostas em `orchestrator.replies`: `orcamento-gerado`, `-aprovado`, `-recusado`, `-cancelado`, `-falhou`.
+- Estados: `PENDENTE_APROVACAO -> APROVADO | RECUSADO | CANCELADO`. Um orçamento ativo por OS; valores em centavos.
+- Ao gerar, o cliente recebe um e-mail com os links de aprovar/recusar (Resend se `RESEND_API_KEY` existir; senão só log). A falha no envio não desfaz o orçamento.
+- A escrita de domínio e a resposta no outbox acontecem na mesma transação (`UnitOfWork`, `$transaction` interativa do Prisma).
+- Persistência: com `DATABASE_URL`, Postgres (tabelas `orcamento`, `orcamento_item`, `outbox_message`, `processed_message`); sem ela, tudo em memória. Migrations em `prisma/migrations` (`npx prisma migrate deploy`; em produção, `k8s/jobs/30-migrate-job.yaml`).
+- HTTP (Swagger em `/docs`): `GET /orcamentos/:id`, `GET /orcamentos?osId=`, e o fluxo do link do e-mail (`GET /aprovacao/confirmar`, `POST /aprovacao/processar`), igual ao do app-oficina. Rotas públicas; a autenticação é do API Gateway (KAN-90).
 
 ## Arquitetura
 
@@ -51,13 +63,13 @@ Crie com `createEnvelope(type, payload, { sagaId, correlationId, version? })`.
 
 1. No GitHub: **Use this template** e crie o repositório do serviço; clone.
 2. `scripts/rename-service.sh <nome-do-servico>` troca `billing` pelo nome novo em todo o repo (código, k8s, README, workflow).
-3. Apague `src/hello` e a linha `HelloModule` do `src/app.module.ts`. É só um exemplo.
-4. Implemente `OutboxStore` e `ProcessedMessageStore` para o banco do serviço e troque os providers no `MessagingModule.forRoot()` (`{ provide: OutboxStore, useClass: PostgresOutboxStore }`). Grave `add` do outbox e `markProcessed` na mesma transação dos efeitos do handler sempre que o banco permitir.
+3. Apague o módulo de exemplo/domínio que não for seu (aqui o domínio é `src/orcamento`).
+4. Implemente `OutboxStore` e `ProcessedMessageStore` para o banco do serviço e troque os providers no `MessagingModule.forRoot()` (no Billing: `forRoot({ database: true })` usa `PrismaOutboxStore` e `PrismaProcessedMessageStore`). Grave `add` do outbox e `markProcessed` na mesma transação dos efeitos do handler sempre que o banco permitir.
 5. Escreva os handlers (`implements MessageHandler`) e registre-os no módulo do serviço, explicitamente:
 
    ```ts
-   @Module({ imports: [MessagingModule.forFeature([ChargeHandler])] })
-   export class BillingModule {}
+   @Module({ imports: [MessagingModule.forFeature([GerarOrcamentoHandler])] })
+   export class OrcamentoModule {}
    ```
 
    Opção escolhida: registro explícito via `forFeature`, sem decorator/reflection. Um handler por `type`; duplicado falha no boot.
@@ -78,28 +90,35 @@ Ver `.env.example`.
 | `MESSAGING_INBOUND_QUEUE_URL` | - | URL da fila de entrada (sqs) |
 | `MESSAGING_QUEUE_<NOME>` | - | URL de cada fila de destino (sqs) |
 | `OUTBOX_POLL_INTERVAL_MS` | `1000` | intervalo do relay do outbox |
+| `DATABASE_URL` | - | Postgres; sem ela o serviço usa tudo em memória |
+| `APP_URL` | `http://localhost:3000` | base pública dos links de aprovar/recusar do e-mail |
+| `RESEND_API_KEY` | - | habilita o e-mail via Resend; sem ela só loga |
+| `EMAIL_FROM` | `Oficina <onboarding@resend.dev>` | remetente do e-mail |
 | `AWS_REGION` | - | região do cliente SQS (sqs) |
 
 ## Rodando local
 
 ```bash
-cp .env.example .env   # opcional; o default já é MESSAGING_DRIVER=memory
+cp .env.example .env   # opcional; o default já é MESSAGING_DRIVER=memory, sem banco
 npm ci
+npx prisma generate    # gera o client do Prisma (necessário para build/testes)
 npm run start:dev
-curl -X POST localhost:3000/hello -H 'content-type: application/json' -d '{"name":"Mundo"}'
 ```
+
+Sem `DATABASE_URL` o serviço sobe com tudo em memória. Com Postgres: defina `DATABASE_URL` e rode `npx prisma migrate deploy`.
 
 - Swagger: `http://localhost:3000/docs` (JSON em `/docs-json`)
 - Health: `GET /health/live` e `GET /health/ready` (inclui o driver de mensageria ativo)
-- Docker: `docker compose up --build` (só a API, driver memory)
+- Docker: `docker compose up --build` (só a API, driver memory, sem banco)
 
 ## Testes
 
 ```bash
+npx prisma generate
 npm run lint
 npm run build
 npm run test:cov   # unitários, threshold global de 80%
-npm run test:e2e   # test/hello.e2e-spec.ts: POST /hello -> hello.replied em orchestrator.replies com o mesmo sagaId
+npm run test:e2e   # test/orcamento.e2e-spec.ts: comandos -> respostas em orchestrator.replies, aprovação/recusa por HTTP (driver memory, sem banco)
 ```
 
 Em testes, `InMemoryMessageBus.published` guarda tudo o que foi publicado e `OutboxRelay.flush()` drena o outbox na hora (o timer não precisa rodar).

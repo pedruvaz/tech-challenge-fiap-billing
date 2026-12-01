@@ -46,6 +46,9 @@ export default tseslint.config(
     files: ['src/**/*.spec.ts'],
     rules: {
       '@typescript-eslint/unbound-method': 'off',
+      // Mocks do jest (`mock.calls[0][0]`) são `any` por natureza.
+      '@typescript-eslint/no-unsafe-assignment': 'off',
+      '@typescript-eslint/no-unsafe-member-access': 'off',
     },
   },
 );
