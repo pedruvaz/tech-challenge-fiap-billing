@@ -1,0 +1,70 @@
+# Contrato de mensagens do Billing
+
+> **PROPOSTA do Billing, pendente de validação no KAN-84.** O contrato da saga
+> ainda não foi escrito; o que está aqui é o que o Billing implementa hoje. Os
+> nomes e formatos vivem em um único lugar do código, `src/contracts/mensagens.ts`:
+> ajustar o contrato depois é mexer nele (e neste documento).
+
+## Convenções
+
+- Envelope (o do template): `{ messageId, type, version: 1, sagaId, correlationId, occurredAt, payload }`.
+- Fila de entrada lógica: `billing.commands`. Respostas: `orchestrator.replies`.
+- Valores monetários em **centavos** (inteiro).
+- Respostas saem pelo outbox, gravadas na mesma transação da escrita de domínio, e herdam `sagaId`/`correlationId` do comando. Entrega at-least-once: quem consome deduplica por `messageId`.
+- Comandos são idempotentes por `messageId` (store de mensagens processadas) e, no domínio, por OS.
+- Payload inválido **não** vai para a DLQ: o Billing responde `billing.orcamento-falhou` e consome a mensagem.
+
+## Comandos consumidos
+
+### `billing.gerar-orcamento`
+
+```ts
+{
+  osId: string;
+  cliente: { nome: string; email: string };
+  itens: Array<{
+    tipo: 'SERVICO' | 'PECA';
+    referenciaId: string;
+    descricao: string;
+    quantidade: number;            // inteiro >= 1
+    precoUnitarioCentavos: number; // inteiro >= 0
+  }>;                              // ao menos 1
+}
+```
+
+Cria o orçamento em `PENDENTE_APROVACAO` (total = soma de `quantidade x precoUnitarioCentavos`), responde `billing.orcamento-gerado` e envia o e-mail de aprovação ao cliente. Se a OS já tem orçamento ativo (pendente ou aprovado), devolve o existente (responde de novo, sem novo e-mail).
+
+### `billing.cancelar-orcamento` (compensação)
+
+```ts
+{ osId: string; motivo?: string }
+```
+
+Cancela o orçamento ativo da OS (pendente ou aprovado). Idempotente. Orçamento aprovado com pagamento é tema de estorno (KAN-102): aqui só passa para `CANCELADO`. Orçamento já recusado não pode ser cancelado (responde `orcamento-falhou`).
+
+## Respostas publicadas
+
+| Tipo | Payload |
+| --- | --- |
+| `billing.orcamento-gerado` | `{ orcamentoId, osId, valorTotalCentavos, itens }` |
+| `billing.orcamento-aprovado` | `{ orcamentoId, osId, valorTotalCentavos }` |
+| `billing.orcamento-recusado` | `{ orcamentoId, osId, motivo? }` |
+| `billing.orcamento-cancelado` | `{ orcamentoId: string \| null, osId }` |
+| `billing.orcamento-falhou` | `{ osId: string \| null, motivo }` |
+
+- `orcamentoId` é `null` em `orcamento-cancelado` quando a OS não tinha orçamento (a compensação está satisfeita).
+- `osId` é `null` em `orcamento-falhou` quando o payload inválido não trazia uma OS.
+- `orcamento-aprovado` e `orcamento-recusado` nascem da decisão do cliente (HTTP) e usam o `sagaId`/`correlationId` do comando que gerou o orçamento.
+
+## Estados
+
+`PENDENTE_APROVACAO -> APROVADO | RECUSADO | CANCELADO` e `APROVADO -> CANCELADO`.
+Aprovar/recusar só em `PENDENTE_APROVACAO` (senão HTTP 409).
+
+## HTTP (rotas públicas; autenticação é do API Gateway, KAN-90)
+
+Mesmo fluxo de aprovação por e-mail do app-oficina (token de uso único, 7 dias):
+
+- `GET /aprovacao/confirmar?token=&acao=aprovar|recusar`: página de confirmação (400 token inválido, 410 expirado).
+- `POST /aprovacao/processar?token=&acao=aprovar|recusar` (`motivo` opcional no corpo, na recusa): registra a decisão (409 se o orçamento não está pendente).
+- `GET /orcamentos/:id` e `GET /orcamentos?osId=`: consulta (nunca expõe o token).
