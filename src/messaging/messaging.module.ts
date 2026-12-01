@@ -6,6 +6,8 @@ import {
   type Provider,
   type Type,
 } from '@nestjs/common';
+import { PrismaOutboxStore } from './adapters/prisma/prisma-outbox.store';
+import { PrismaProcessedMessageStore } from './adapters/prisma/prisma-processed-message.store';
 import { InMemoryMessageBus } from './adapters/in-memory/in-memory-message-bus';
 import { SqsConsumer } from './adapters/sqs/sqs-consumer';
 import { SqsMessagePublisher } from './adapters/sqs/sqs-message-publisher';
@@ -28,19 +30,23 @@ export class MessagingFeatureModule {}
 @Module({})
 export class MessagingModule {
   // Escolhe o adapter por MESSAGING_DRIVER=memory|sqs (default memory).
-  // OutboxStore e ProcessedMessageStore entram em memória; o serviço
-  // substitui pelos adapters do banco dele (providers no AppModule ou
-  // `{ provide: OutboxStore, useClass: ... }` — ver README).
-  static forRoot(): DynamicModule {
+  // OutboxStore e ProcessedMessageStore entram em memória; com
+  // `{ database: true }` usam o Postgres (exige o PrismaModule importado).
+  static forRoot(options: { database?: boolean } = {}): DynamicModule {
     const config = new MessagingConfig();
     const sqs = config.driver === 'sqs';
 
     const providers: Provider[] = [
       { provide: MessagingConfig, useValue: config },
-      { provide: OutboxStore, useClass: InMemoryOutboxStore },
+      {
+        provide: OutboxStore,
+        useClass: options.database ? PrismaOutboxStore : InMemoryOutboxStore,
+      },
       {
         provide: ProcessedMessageStore,
-        useClass: InMemoryProcessedMessageStore,
+        useClass: options.database
+          ? PrismaProcessedMessageStore
+          : InMemoryProcessedMessageStore,
       },
       MessageDispatcher,
       OutboxRelay,
@@ -75,10 +81,15 @@ export class MessagingModule {
   }
 
   // Registro explícito de handlers: no módulo do serviço,
-  // `imports: [MessagingModule.forFeature([MeuHandler])]`.
-  static forFeature(handlers: Type<MessageHandler>[]): DynamicModule {
+  // `imports: [MessagingModule.forFeature([MeuHandler])]`. Se os handlers
+  // dependem de providers de outro módulo, passe-o em `options.imports`.
+  static forFeature(
+    handlers: Type<MessageHandler>[],
+    options: { imports?: DynamicModule['imports'] } = {},
+  ): DynamicModule {
     return {
       module: MessagingFeatureModule,
+      imports: options.imports ?? [],
       providers: [
         ...handlers,
         {

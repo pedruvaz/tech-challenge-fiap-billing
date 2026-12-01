@@ -1,0 +1,77 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrcamentoStatus {
+  PENDENTE_APROVACAO
+  APROVADO
+  RECUSADO
+  CANCELADO
+}
+
+enum ItemTipo {
+  SERVICO
+  PECA
+}
+
+// Valores monetários sempre em centavos (inteiro).
+model Orcamento {
+  id                 String          @id
+  osId               String          @map("os_id")
+  clienteNome        String          @map("cliente_nome")
+  clienteEmail       String          @map("cliente_email")
+  status             OrcamentoStatus
+  valorTotalCentavos Int             @map("valor_total_centavos")
+  motivoRecusa       String?         @map("motivo_recusa")
+  tokenAprovacao     String          @unique @map("token_aprovacao")
+  tokenExpiraEm      DateTime        @map("token_expira_em")
+  sagaId             String          @map("saga_id")
+  correlationId      String          @map("correlation_id")
+  criadoEm           DateTime        @default(now()) @map("criado_em")
+  atualizadoEm       DateTime        @updatedAt @map("atualizado_em")
+  itens              OrcamentoItem[]
+
+  @@index([osId])
+  @@map("orcamento")
+}
+
+model OrcamentoItem {
+  id                    String    @id @default(uuid())
+  orcamentoId           String    @map("orcamento_id")
+  posicao               Int
+  tipo                  ItemTipo
+  referenciaId          String    @map("referencia_id")
+  descricao             String
+  quantidade            Int
+  precoUnitarioCentavos Int       @map("preco_unitario_centavos")
+  orcamento             Orcamento @relation(fields: [orcamentoId], references: [id], onDelete: Cascade)
+
+  @@index([orcamentoId])
+  @@map("orcamento_item")
+}
+
+// Transactional outbox: gravado na mesma transação da escrita de domínio e
+// drenado pelo OutboxRelay. `id` dá a ordem de inserção.
+model OutboxMessage {
+  id          Int       @id @default(autoincrement())
+  messageId   String    @unique @map("message_id")
+  destination String
+  envelope    Json
+  criadoEm    DateTime  @default(now()) @map("criado_em")
+  publicadoEm DateTime? @map("publicado_em")
+
+  @@index([publicadoEm, id])
+  @@map("outbox_message")
+}
+
+// Idempotência do consumidor: messageIds já tratados.
+model ProcessedMessage {
+  messageId    String   @id @map("message_id")
+  processadoEm DateTime @default(now()) @map("processado_em")
+
+  @@map("processed_message")
+}

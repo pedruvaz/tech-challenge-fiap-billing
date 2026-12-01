@@ -1,7 +1,7 @@
 {
   "name": "billing",
   "version": "0.0.1",
-  "description": "Template de microsserviço do Tech Challenge FIAP (Fase 4)",
+  "description": "Serviço Billing do Tech Challenge FIAP (Fase 4): orçamento e aprovação",
   "author": "",
   "private": true,
   "license": "UNLICENSED",
@@ -19,7 +19,9 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
-    "test:e2e": "jest --config ./test/jest-e2e.json"
+    "test:e2e": "jest --config ./test/jest-e2e.json",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate deploy"
   },
   "dependencies": {
     "@aws-sdk/client-sqs": "^3.700.0",
@@ -32,12 +34,17 @@
     "@opentelemetry/auto-instrumentations-node": "^0.79.0",
     "@opentelemetry/exporter-trace-otlp-http": "^0.221.0",
     "@opentelemetry/sdk-node": "^0.221.0",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "dotenv": "^17.4.2",
     "helmet": "^8.2.0",
     "nestjs-pino": "^5.3.1",
     "pino-http": "^11.0.0",
+    "prisma": "^7.10.1",
     "reflect-metadata": "^0.2.2",
+    "resend": "^6.41.0",
     "rxjs": "^7.8.1"
   },
   "devDependencies": {
@@ -67,13 +74,19 @@
     "typescript-eslint": "^8.20.0"
   },
   "jest": {
-    "moduleFileExtensions": ["js", "json", "ts"],
+    "moduleFileExtensions": [
+      "js",
+      "json",
+      "ts"
+    ],
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
       "^.+\\.(t|j)s$": "ts-jest"
     },
-    "collectCoverageFrom": ["**/*.(t|j)s"],
+    "collectCoverageFrom": [
+      "**/*.(t|j)s"
+    ],
     "coveragePathIgnorePatterns": [
       "/node_modules/",
       ".*\\.module\\.ts$",
