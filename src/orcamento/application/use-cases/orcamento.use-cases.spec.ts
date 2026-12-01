@@ -323,17 +323,43 @@ describe('CancelarOrcamentoUseCase', () => {
     });
   });
 
-  it('corrida cancelar x aprovar a partir do mesmo estado: perdedor dá transição inválida e não publica', async () => {
+  it('corrida: CAS falha na 1ª tentativa, relê e cancela o aprovado na 2ª', async () => {
     const { gerar, aprovar, cancelar, repo, outbox } = setup();
     const { orcamento } = await gerar.executar(comando);
     const leitura = await repo.listar({ osId: 'os-1' });
-    jest.spyOn(repo, 'listar').mockResolvedValue(leitura);
+    const listar = jest.spyOn(repo, 'listar').mockResolvedValueOnce(leitura);
+
+    await aprovar.executar({ token: orcamento.tokenAprovacao });
+    await cancelar.executar({ osId: 'os-1', ...saga });
+
+    expect(listar).toHaveBeenCalledTimes(2);
+    expect((await repo.buscarPorId(orcamento.id))?.status).toBe('CANCELADO');
+    expect(
+      (await respostas(outbox)).filter(
+        (e) => e.type === RESPOSTAS.orcamentoCancelado,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('corrida persistente: desiste após 2 tentativas (transição inválida)', async () => {
+    const { gerar, aprovar, cancelar, repo, outbox } = setup();
+    const { orcamento } = await gerar.executar(comando);
+    // uma leitura velha (PENDENTE) por tentativa, cada uma com sua cópia
+    const leituras = [
+      await repo.listar({ osId: 'os-1' }),
+      await repo.listar({ osId: 'os-1' }),
+    ];
+    jest
+      .spyOn(repo, 'listar')
+      .mockResolvedValueOnce(leituras[0])
+      .mockResolvedValueOnce(leituras[1]);
 
     await aprovar.executar({ token: orcamento.tokenAprovacao });
     // o cancelar leu PENDENTE e tenta CANCELADO a partir dele
     await expect(cancelar.executar({ osId: 'os-1', ...saga })).rejects.toThrow(
       TransicaoInvalidaError,
     );
+    expect(repo.listar).toHaveBeenCalledTimes(2);
     expect((await repo.buscarPorId(orcamento.id))?.status).toBe('APROVADO');
     expect(
       (await respostas(outbox)).some(
