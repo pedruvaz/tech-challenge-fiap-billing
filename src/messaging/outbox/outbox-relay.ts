@@ -20,7 +20,10 @@ export class OutboxRelay implements OnModuleInit, OnModuleDestroy {
     process.env.OUTBOX_POLL_INTERVAL_MS ?? 1000,
   );
   private timer?: NodeJS.Timeout;
-  private running?: Promise<void>;
+  // Fila de drenos: cada flush encadeia no anterior, então nunca há dois
+  // `drain()` em paralelo (nem um `finally` zerando o estado do outro).
+  private fila: Promise<void> = Promise.resolve();
+  private emFila = 0;
 
   constructor(
     private readonly outbox: OutboxStore,
@@ -29,23 +32,28 @@ export class OutboxRelay implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     this.timer = setInterval(() => {
-      void this.flush();
+      // Não empilha ticks se o dreno anterior ainda está rodando.
+      if (this.emFila === 0) void this.flush();
     }, this.intervalMs);
   }
 
   async onModuleDestroy(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
-    await this.running;
+    await this.fila;
   }
 
   // Público para testes: drena o outbox agora.
   async flush(): Promise<void> {
-    if (this.running) await this.running;
-    this.running = this.drain().finally(() => {
-      this.running = undefined;
-    });
-    return this.running;
+    this.emFila++;
+    const vez = this.fila.then(() => this.drain());
+    // `drain` não lança (trata o erro), mas garante que a fila nunca rejeita.
+    this.fila = vez
+      .catch(() => undefined)
+      .finally(() => {
+        this.emFila--;
+      });
+    return vez;
   }
 
   private async drain(): Promise<void> {
