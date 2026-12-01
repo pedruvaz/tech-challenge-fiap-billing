@@ -46,6 +46,18 @@ spec:
           envFrom:
             - configMapRef:
                 name: billing-config
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: billing-secrets
+                  key: DATABASE_URL
+            - name: RESEND_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: billing-secrets
+                  key: RESEND_API_KEY
+                  optional: true
           startupProbe:
             httpGet:
               path: /health/live

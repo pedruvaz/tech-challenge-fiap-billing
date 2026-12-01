@@ -27,6 +27,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # O client do Prisma é gerado (não versionado); tipos dependem dele
+      - run: npx prisma generate
       # `npm run lint` usa --fix; no CI só checa
       - run: npx eslint "{src,apps,libs,test}/**/*.ts"
 
@@ -40,6 +42,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # O client do Prisma é gerado (não versionado); tipos dependem dele
+      - run: npx prisma generate
       - run: npm run build
 
   testes:
@@ -52,6 +56,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # O client do Prisma é gerado (não versionado); tipos dependem dele
+      - run: npx prisma generate
       - run: npm run test:cov
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v4

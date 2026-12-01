@@ -59,4 +59,34 @@ describe('OutboxRelay', () => {
     await Promise.all([relay.flush(), relay.flush()]);
     expect(publish).toHaveBeenCalledTimes(1);
   });
+
+  it('flushes concorrentes são serializados: nunca dois drenos em paralelo', async () => {
+    let ativos = 0;
+    let maximo = 0;
+    publish.mockImplementation(async () => {
+      ativos++;
+      maximo = Math.max(maximo, ativos);
+      await new Promise((r) => setTimeout(r, 10));
+      ativos--;
+    });
+    await store.add('q1', createEnvelope('a', {}, opts));
+    const primeiro = relay.flush();
+    await store.add('q1', createEnvelope('b', {}, opts));
+    const segundo = relay.flush();
+    const terceiro = relay.flush();
+    await Promise.all([primeiro, segundo, terceiro]);
+    expect(maximo).toBe(1);
+    expect(publish).toHaveBeenCalledTimes(2);
+    expect(await store.pullPending(10)).toEqual([]);
+  });
+
+  it('onModuleDestroy espera os drenos enfileirados', async () => {
+    publish.mockImplementation(() => new Promise((r) => setTimeout(r, 20)));
+    await store.add('q1', createEnvelope('a', {}, opts));
+    void relay.flush();
+    void relay.flush();
+    await relay.onModuleDestroy();
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(await store.pullPending(10)).toEqual([]);
+  });
 });
