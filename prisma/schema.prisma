@@ -13,6 +13,14 @@ enum OrcamentoStatus {
   CANCELADO
 }
 
+enum PagamentoStatus {
+  PENDENTE
+  PAGO
+  RECUSADO
+  CANCELADO
+  ESTORNADO
+}
+
 enum ItemTipo {
   SERVICO
   PECA
@@ -74,4 +82,25 @@ model ProcessedMessage {
   processadoEm DateTime @default(now()) @map("processado_em")
 
   @@map("processed_message")
+}
+
+// Cobrança de um orçamento aprovado no Mercado Pago. `id` é o
+// external_reference enviado ao MP. sagaId/correlationId são os do comando
+// que gerou a cobrança: o webhook responde dentro da mesma saga.
+model Pagamento {
+  id                   String          @id
+  osId                 String          @map("os_id")
+  orcamentoId          String          @map("orcamento_id")
+  valorCentavos        Int             @map("valor_centavos")
+  status               PagamentoStatus
+  linkPagamento        String          @map("link_pagamento")
+  mercadoPagoPaymentId String?         @unique @map("mercado_pago_payment_id")
+  sagaId               String          @map("saga_id")
+  correlationId        String          @map("correlation_id")
+  criadoEm             DateTime        @default(now()) @map("criado_em")
+  atualizadoEm         DateTime        @updatedAt @map("atualizado_em")
+
+  @@index([osId])
+  @@index([orcamentoId])
+  @@map("pagamento")
 }

@@ -42,6 +42,14 @@ Cria o orçamento em `PENDENTE_APROVACAO` (total = soma de `quantidade x precoUn
 
 Cancela o orçamento ativo da OS (pendente ou aprovado). Idempotente. Orçamento aprovado com pagamento é tema de estorno (KAN-102): aqui só passa para `CANCELADO`. Orçamento já recusado não pode ser cancelado (responde `orcamento-falhou`).
 
+### `billing.cobrar`
+
+```ts
+{ osId: string; orcamentoId: string }
+```
+
+Só para orçamento `APROVADO` da OS. Cria um `Pagamento` `PENDENTE`, cria a cobrança no Mercado Pago (Checkout Pro) e responde `billing.cobranca-criada` com o link de pagamento. Repetido para o mesmo orçamento com pagamento `PENDENTE` ou `PAGO`: responde de novo com o existente, sem chamar o Mercado Pago. Orçamento inexistente, de outra OS ou não aprovado: `billing.cobranca-falhou`. Falha do Mercado Pago (rede, 4xx/5xx) é erro de infraestrutura: a mensagem não é apagada e vai para a DLQ por redrive.
+
 ## Respostas publicadas
 
 | Tipo | Payload |
@@ -51,15 +59,25 @@ Cancela o orçamento ativo da OS (pendente ou aprovado). Idempotente. Orçamento
 | `billing.orcamento-recusado` | `{ orcamentoId, osId, motivo? }` |
 | `billing.orcamento-cancelado` | `{ orcamentoId: string \| null, osId }` |
 | `billing.orcamento-falhou` | `{ osId: string \| null, motivo }` |
+| `billing.cobranca-criada` | `{ pagamentoId, osId, orcamentoId, valorCentavos, linkPagamento }` |
+| `billing.cobranca-falhou` | `{ osId: string \| null, orcamentoId: string \| null, motivo }` |
+| `billing.pagamento-confirmado` | `{ pagamentoId, osId, orcamentoId, valorCentavos, mercadoPagoPaymentId }` |
+| `billing.pagamento-recusado` | `{ pagamentoId, osId, orcamentoId, motivo }` |
 
 - `orcamentoId` é `null` em `orcamento-cancelado` quando a OS não tinha orçamento (a compensação está satisfeita).
 - `osId` é `null` em `orcamento-falhou` quando o payload inválido não trazia uma OS.
+- `osId`/`orcamentoId` são `null` em `cobranca-falhou` quando o payload inválido não os trazia.
+- `pagamento-confirmado` e `pagamento-recusado` nascem do webhook do Mercado Pago (HTTP) e usam o `sagaId`/`correlationId` do `billing.cobrar` que criou o pagamento (guardados no `Pagamento`).
 - `orcamento-aprovado` e `orcamento-recusado` nascem da decisão do cliente (HTTP) e usam o `sagaId`/`correlationId` do comando que gerou o orçamento.
 
 ## Estados
 
 `PENDENTE_APROVACAO -> APROVADO | RECUSADO | CANCELADO` e `APROVADO -> CANCELADO`.
 Aprovar/recusar só em `PENDENTE_APROVACAO` (senão HTTP 409).
+
+## Estados do pagamento
+
+`PENDENTE -> PAGO | RECUSADO | CANCELADO`. Estados finais não mudam: o mesmo webhook repetido não grava nem publica de novo.
 
 ## HTTP (rotas públicas; autenticação é do API Gateway, KAN-90)
 
@@ -68,3 +86,11 @@ Mesmo fluxo de aprovação por e-mail do app-oficina (token de uso único, 7 dia
 - `GET /aprovacao/confirmar?token=&acao=aprovar|recusar`: página de confirmação (400 token inválido, 410 expirado).
 - `POST /aprovacao/processar?token=&acao=aprovar|recusar` (`motivo` opcional no corpo, na recusa): registra a decisão (409 se o orçamento não está pendente).
 - `GET /orcamentos/:id` e `GET /orcamentos?osId=`: consulta (nunca expõe o token).
+
+### Webhook do Mercado Pago
+
+`POST /webhooks/mercado-pago` (público; quem autentica é a assinatura do Mercado Pago, então o API Gateway deve liberar esta rota sem JWT).
+
+- Valida `x-signature` (`ts=...,v1=...`) e `x-request-id`: HMAC-SHA256 (hex) com `MERCADO_PAGO_WEBHOOK_SECRET` do manifesto `id:<data.id>;request-id:<x-request-id>;ts:<ts>;` (`data.id` da query, em minúsculas se alfanumérico). Inválida ou ausente: 401. Sem secret configurado: recusa (401) em produção, aceita com warn fora dela.
+- Só trata `type=payment`; outros tipos: 200 sem fazer nada.
+- Não confia no corpo: consulta o pagamento na API do Mercado Pago e localiza o `Pagamento` pelo `external_reference`. `approved` confirma; `rejected`/`cancelled` recusam; outros status: 200 sem efeito. Pagamento desconhecido: 200 com warn (o MP reenviaria para sempre). Valor aprovado diferente do cobrado: não confirma (log de erro). Erro na consulta ao MP: 500 (o MP reenvia).

@@ -40,8 +40,22 @@ export function resolverBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
 // casos de uso.
 @Module({})
 export class OrcamentoCoreModule {
+  // Um DynamicModule por valor de `database`: outros módulos (Pagamento)
+  // importam este mesmo módulo e precisam compartilhar a instância (e o
+  // repositório em memória) em vez de criar uma cópia.
+  private static readonly cache = new Map<boolean, DynamicModule>();
+
   // `database`: true usa Postgres (Prisma); false, memória (dev e testes).
   static register(options: { database: boolean }): DynamicModule {
+    let modulo = OrcamentoCoreModule.cache.get(options.database);
+    if (!modulo) {
+      modulo = OrcamentoCoreModule.montar(options);
+      OrcamentoCoreModule.cache.set(options.database, modulo);
+    }
+    return modulo;
+  }
+
+  private static montar(options: { database: boolean }): DynamicModule {
     const casosDeUso = [
       GerarOrcamentoUseCase,
       AprovarOrcamentoUseCase,
@@ -71,7 +85,7 @@ export class OrcamentoCoreModule {
         },
         { provide: APROVACAO_BASE_URL, useFactory: () => resolverBaseUrl() },
       ],
-      exports: [...casosDeUso, OrcamentoRepository],
+      exports: [...casosDeUso, OrcamentoRepository, UnitOfWork],
     };
   }
 }

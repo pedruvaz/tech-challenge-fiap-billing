@@ -58,6 +58,18 @@ spec:
                   name: billing-secrets
                   key: RESEND_API_KEY
                   optional: true
+            - name: MERCADO_PAGO_ACCESS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: billing-secrets
+                  key: MERCADO_PAGO_ACCESS_TOKEN
+                  optional: true
+            - name: MERCADO_PAGO_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: billing-secrets
+                  key: MERCADO_PAGO_WEBHOOK_SECRET
+                  optional: true
           startupProbe:
             httpGet:
               path: /health/live

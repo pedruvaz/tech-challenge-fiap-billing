@@ -13,8 +13,22 @@ Resumo; a documentação completa é o KAN-103. Contrato de mensagens: [docs/con
 - Estados: `PENDENTE_APROVACAO -> APROVADO | RECUSADO | CANCELADO`. Um orçamento ativo por OS; valores em centavos.
 - Ao gerar, o cliente recebe um e-mail com os links de aprovar/recusar (Resend se `RESEND_API_KEY` existir; senão só log). A falha no envio não desfaz o orçamento.
 - A escrita de domínio e a resposta no outbox acontecem na mesma transação (`UnitOfWork`, `$transaction` interativa do Prisma).
-- Persistência: com `DATABASE_URL`, Postgres (tabelas `orcamento`, `orcamento_item`, `outbox_message`, `processed_message`); sem ela, tudo em memória. Migrations em `prisma/migrations` (`npx prisma migrate deploy`; em produção, `k8s/jobs/30-migrate-job.yaml`).
+- Persistência: com `DATABASE_URL`, Postgres (tabelas `orcamento`, `orcamento_item`, `pagamento`, `outbox_message`, `processed_message`); sem ela, tudo em memória. Migrations em `prisma/migrations` (`npx prisma migrate deploy`; em produção, `k8s/jobs/30-migrate-job.yaml`).
 - HTTP (Swagger em `/docs`): `GET /orcamentos/:id`, `GET /orcamentos?osId=`, e o fluxo do link do e-mail (`GET /aprovacao/confirmar`, `POST /aprovacao/processar`), igual ao do app-oficina. Rotas públicas; a autenticação é do API Gateway (KAN-90).
+
+## Pagamento e Mercado Pago
+
+Módulo `src/pagamento` (mesma estrutura em camadas). `billing.cobrar` cria um `Pagamento` para um orçamento APROVADO e a cobrança no Mercado Pago (Checkout Pro); o cliente paga no link e o Mercado Pago avisa por `POST /webhooks/mercado-pago`, que confirma ou recusa o pagamento e responde `billing.pagamento-confirmado`/`-recusado` na saga. Contrato em [docs/contrato-mensagens.md](docs/contrato-mensagens.md). Sem `MERCADO_PAGO_ACCESS_TOKEN` o serviço usa um gateway fake em memória (dev e testes).
+
+### Mercado Pago (sandbox)
+
+1. Crie uma conta em [mercadopago.com.br/developers](https://www.mercadopago.com.br/developers) e, em **Suas integrações**, uma aplicação (produto Checkout Pro).
+2. Em **Credenciais de teste**, copie o *Access Token* de teste para `MERCADO_PAGO_ACCESS_TOKEN` (nunca versione; em produção vai no Secret `billing-secrets`).
+3. Em **Webhooks > Configurar notificações** (modo de teste), informe a URL pública `https://<api-gateway>/webhooks/mercado-pago` (a URL pública vem do KAN-90; localmente use um túnel como ngrok), marque o evento **Pagamentos** e copie a *assinatura secreta* para `MERCADO_PAGO_WEBHOOK_SECRET`. Defina também `MERCADO_PAGO_NOTIFICATION_URL` com a mesma URL e `MERCADO_PAGO_SANDBOX=true`.
+4. Em **Contas de teste**, crie dois usuários: um **vendedor** (dono da aplicação) e um **comprador**.
+5. Validação manual: envie `billing.cobrar` para um orçamento aprovado, abra o `linkPagamento` da resposta `billing.cobranca-criada`, entre com o usuário de teste **comprador** e pague com um [cartão de teste](https://www.mercadopago.com.br/developers/pt/docs/checkout-pro/additional-content/your-integrations/test/cards) (titular `APRO` aprova, `OTHE` recusa). Acompanhe nos logs a chegada do webhook e, em `orchestrator.replies`, o `billing.pagamento-confirmado` (ou `-recusado`).
+
+Observações: o botão "Simular notificação" do painel envia um `data.id` fictício, que o Mercado Pago não encontra na consulta (o Billing responde 500); use um pagamento real de teste. Em produção, sem `MERCADO_PAGO_WEBHOOK_SECRET` o webhook é recusado.
 
 ## Arquitetura
 
@@ -94,6 +108,11 @@ Ver `.env.example`.
 | `APP_URL` | `http://localhost:3000` | base pública dos links de aprovar/recusar do e-mail |
 | `RESEND_API_KEY` | - | habilita o e-mail via Resend; sem ela só loga |
 | `EMAIL_FROM` | `Oficina <onboarding@resend.dev>` | remetente do e-mail |
+| `MERCADO_PAGO_ACCESS_TOKEN` | - | habilita o Mercado Pago real; sem ele usa o gateway fake |
+| `MERCADO_PAGO_WEBHOOK_SECRET` | - | secret da assinatura do webhook (obrigatório em produção) |
+| `MERCADO_PAGO_NOTIFICATION_URL` | - | URL pública do webhook enviada ao MP em cada cobrança |
+| `MERCADO_PAGO_SANDBOX` | `false` | `true` usa o `sandbox_init_point` como link |
+| `MERCADO_PAGO_TIMEOUT_MS` | `10000` | timeout das chamadas ao Mercado Pago |
 | `AWS_REGION` | - | região do cliente SQS (sqs) |
 
 ## Rodando local
@@ -118,7 +137,7 @@ npx prisma generate
 npm run lint
 npm run build
 npm run test:cov   # unitários, threshold global de 80%
-npm run test:e2e   # test/orcamento.e2e-spec.ts: comandos -> respostas em orchestrator.replies, aprovação/recusa por HTTP (driver memory, sem banco)
+npm run test:e2e   # test/*.e2e-spec.ts: comandos -> respostas em orchestrator.replies, aprovação/recusa por HTTP (driver memory, sem banco)
 ```
 
 Em testes, `InMemoryMessageBus.published` guarda tudo o que foi publicado e `OutboxRelay.flush()` drena o outbox na hora (o timer não precisa rodar).

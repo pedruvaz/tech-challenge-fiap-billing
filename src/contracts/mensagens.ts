@@ -11,6 +11,7 @@ export const FILAS = {
 export const COMANDOS = {
   gerarOrcamento: 'billing.gerar-orcamento',
   cancelarOrcamento: 'billing.cancelar-orcamento',
+  cobrar: 'billing.cobrar',
 } as const;
 
 export const RESPOSTAS = {
@@ -19,6 +20,10 @@ export const RESPOSTAS = {
   orcamentoRecusado: 'billing.orcamento-recusado',
   orcamentoCancelado: 'billing.orcamento-cancelado',
   orcamentoFalhou: 'billing.orcamento-falhou',
+  cobrancaCriada: 'billing.cobranca-criada',
+  cobrancaFalhou: 'billing.cobranca-falhou',
+  pagamentoConfirmado: 'billing.pagamento-confirmado',
+  pagamentoRecusado: 'billing.pagamento-recusado',
 } as const;
 
 export type TipoItem = 'SERVICO' | 'PECA';
@@ -42,6 +47,12 @@ export type GerarOrcamentoPayload = {
 export type CancelarOrcamentoPayload = {
   osId: string;
   motivo?: string;
+};
+
+// Só para orçamento APROVADO.
+export type CobrarPayload = {
+  osId: string;
+  orcamentoId: string;
 };
 
 // --- Respostas (saída) ---
@@ -75,5 +86,36 @@ export type OrcamentoCanceladoPayload = {
 // `osId` é null quando o payload inválido não trazia uma OS identificável.
 export type OrcamentoFalhouPayload = {
   osId: string | null;
+  motivo: string;
+};
+
+export type CobrancaCriadaPayload = {
+  pagamentoId: string;
+  osId: string;
+  orcamentoId: string;
+  valorCentavos: number;
+  linkPagamento: string;
+};
+
+// `osId`/`orcamentoId` são null quando o payload inválido não os trazia.
+export type CobrancaFalhouPayload = {
+  osId: string | null;
+  orcamentoId: string | null;
+  motivo: string;
+};
+
+// Publicada quando o webhook do Mercado Pago confirma o pagamento.
+export type PagamentoConfirmadoPayload = {
+  pagamentoId: string;
+  osId: string;
+  orcamentoId: string;
+  valorCentavos: number;
+  mercadoPagoPaymentId: string;
+};
+
+export type PagamentoRecusadoPayload = {
+  pagamentoId: string;
+  osId: string;
+  orcamentoId: string;
   motivo: string;
 };
