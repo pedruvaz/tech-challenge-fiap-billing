@@ -1,0 +1,545 @@
+{
+  "info": {
+    "name": "Billing (Tech Challenge FIAP)",
+    "description": "Rotas HTTP do serviço Billing. Os comandos da saga (gerar orçamento, cobrar, cancelar, estornar) chegam por fila (SQS), não por HTTP: ver docs/contrato-mensagens.md.\n\nVariáveis: baseUrl (ex.: http://localhost:3000), token (token de aprovação do link do e-mail), orcamentoId, osId, mpPaymentId (id do pagamento no Mercado Pago) e webhookSecret (MERCADO_PAGO_WEBHOOK_SECRET; não versione o valor real).\n\nNo ambiente local sem DATABASE_URL, o orçamento só existe depois de um billing.gerar-orcamento; o token aparece no log do e-mail (LogNotificador).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "orcamentoId",
+      "value": "6f1c1d0e-1d4e-4b3a-9a0e-0c3f6a4b1a11",
+      "type": "string"
+    },
+    {
+      "key": "osId",
+      "value": "os-1042",
+      "type": "string"
+    },
+    {
+      "key": "mpPaymentId",
+      "value": "1234567890",
+      "type": "string"
+    },
+    {
+      "key": "webhookSecret",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Liveness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health/live",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "live"
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Readiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health/ready",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health",
+                "ready"
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Orçamentos",
+      "item": [
+        {
+          "name": "Listar orçamentos",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/orcamentos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orcamentos"
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Listar orçamentos da OS",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/orcamentos?osId={{osId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orcamentos"
+              ],
+              "query": [
+                {
+                  "key": "osId",
+                  "value": "{{osId}}"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', function () { pm.expect(pm.response.code).to.be.oneOf([200]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consultar orçamento por id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/orcamentos/{{orcamentoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "orcamentos",
+                "{{orcamentoId}}"
+              ]
+            },
+            "description": "404 se não existe; 400 se o id não é UUID. Nunca devolve o token de aprovação."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200/404', function () { pm.expect(pm.response.code).to.be.oneOf([200, 404]); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Aprovação (link do e-mail)",
+      "description": "Fluxo público do cliente: o token é a credencial (uso único, vale 7 dias).",
+      "item": [
+        {
+          "name": "Confirmar aprovação (página)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/aprovacao/confirmar?token={{token}}&acao=aprovar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "aprovacao",
+                "confirmar"
+              ],
+              "query": [
+                {
+                  "key": "token",
+                  "value": "{{token}}"
+                },
+                {
+                  "key": "acao",
+                  "value": "aprovar"
+                }
+              ]
+            },
+            "description": "Página HTML de confirmação; não altera nada."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200/400/410', function () { pm.expect(pm.response.code).to.be.oneOf([200, 400, 410]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Confirmar recusa (página)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/aprovacao/confirmar?token={{token}}&acao=recusar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "aprovacao",
+                "confirmar"
+              ],
+              "query": [
+                {
+                  "key": "token",
+                  "value": "{{token}}"
+                },
+                {
+                  "key": "acao",
+                  "value": "recusar"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200/400/410', function () { pm.expect(pm.response.code).to.be.oneOf([200, 400, 410]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Processar aprovação",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/aprovacao/processar?token={{token}}&acao=aprovar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "aprovacao",
+                "processar"
+              ],
+              "query": [
+                {
+                  "key": "token",
+                  "value": "{{token}}"
+                },
+                {
+                  "key": "acao",
+                  "value": "aprovar"
+                }
+              ]
+            },
+            "description": "Registra a aprovação e publica billing.orcamento-aprovado. 409 se o orçamento já não está pendente.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200/400/409/410', function () { pm.expect(pm.response.code).to.be.oneOf([200, 400, 409, 410]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Processar recusa",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/aprovacao/processar?token={{token}}&acao=recusar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "aprovacao",
+                "processar"
+              ],
+              "query": [
+                {
+                  "key": "token",
+                  "value": "{{token}}"
+                },
+                {
+                  "key": "acao",
+                  "value": "recusar"
+                }
+              ]
+            },
+            "description": "Registra a recusa (motivo opcional, até 500 caracteres) e publica billing.orcamento-recusado.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"motivo\": \"Prefiro fazer o serviço em outra oficina\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200/400/409/410', function () { pm.expect(pm.response.code).to.be.oneOf([200, 400, 409, 410]); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Webhook do Mercado Pago",
+      "description": "A assinatura exige o secret do webhook (variável webhookSecret = MERCADO_PAGO_WEBHOOK_SECRET). O pre-request script calcula x-request-id e x-signature (HMAC-SHA256 de `id:<data.id>;request-id:<x-request-id>;ts:<ts>;`). Sem o secret a requisição vai sem assinatura e só passa fora de produção, com o serviço também sem secret. O Billing consulta o pagamento na API do Mercado Pago: com credenciais reais use o id de um pagamento de teste existente (o botão 'Simular notificação' do painel gera um id inexistente e o Billing responde 500).",
+      "item": [
+        {
+          "name": "Notificação de pagamento (assinada)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/mercado-pago?data.id={{mpPaymentId}}&type=payment",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "mercado-pago"
+              ],
+              "query": [
+                {
+                  "key": "data.id",
+                  "value": "{{mpPaymentId}}"
+                },
+                {
+                  "key": "type",
+                  "value": "payment"
+                }
+              ]
+            },
+            "description": "Resposta: { resultado: confirmado | recusado | ignorado | ja-processado | desconhecido | valor-divergente | estorno-solicitado | conflito-vigente }.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"payment.updated\",\n  \"type\": \"payment\",\n  \"data\": {\n    \"id\": \"{{mpPaymentId}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Calcula x-signature/x-request-id como o Mercado Pago faz (HMAC-SHA256 hex do manifesto).",
+                  "// Precisa da variável webhookSecret = MERCADO_PAGO_WEBHOOK_SECRET do serviço.",
+                  "const secret = pm.variables.get('webhookSecret');",
+                  "const dataId = String(pm.variables.get('mpPaymentId') || '');",
+                  "if (!secret) {",
+                  "  console.warn('webhookSecret vazio: a requisição vai sem assinatura (o serviço só aceita assim fora de produção e sem MERCADO_PAGO_WEBHOOK_SECRET).');",
+                  "} else {",
+                  "  const requestId = pm.variables.replaceIn('{{$guid}}');",
+                  "  const ts = String(Date.now());",
+                  "  // O MP assina o id em minúsculas quando é alfanumérico.",
+                  "  const id = /^[a-z0-9]+$/i.test(dataId) ? dataId.toLowerCase() : dataId;",
+                  "  const manifesto = `id:${id};request-id:${requestId};ts:${ts};`;",
+                  "  const v1 = CryptoJS.HmacSHA256(manifesto, secret).toString(CryptoJS.enc.Hex);",
+                  "  pm.request.headers.upsert({ key: 'x-request-id', value: requestId });",
+                  "  pm.request.headers.upsert({ key: 'x-signature', value: `ts=${ts},v1=${v1}` });",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200/500', function () { pm.expect(pm.response.code).to.be.oneOf([200, 500]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Notificação com assinatura inválida (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-request-id",
+                "value": "teste"
+              },
+              {
+                "key": "x-signature",
+                "value": "ts=1,v1=assinatura-invalida"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/mercado-pago?data.id={{mpPaymentId}}&type=payment",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "webhooks",
+                "mercado-pago"
+              ],
+              "query": [
+                {
+                  "key": "data.id",
+                  "value": "{{mpPaymentId}}"
+                },
+                {
+                  "key": "type",
+                  "value": "payment"
+                }
+              ]
+            },
+            "description": "Com secret configurado, uma assinatura errada é recusada.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"action\": \"payment.updated\",\n  \"type\": \"payment\",\n  \"data\": {\n    \"id\": \"{{mpPaymentId}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 com assinatura inválida (se o serviço tem secret)', function () { pm.expect(pm.response.code).to.be.oneOf([200, 401]); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
