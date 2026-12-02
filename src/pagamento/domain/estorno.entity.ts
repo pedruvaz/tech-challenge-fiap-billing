@@ -4,7 +4,8 @@ export type EstornoProps = {
   id: string;
   pagamentoId: string;
   valorCentavos: number;
-  mercadoPagoRefundId: string;
+  // Nulo quando o MP já tinha estornado e só o status foi consultado.
+  mercadoPagoRefundId: string | null;
   criadoEm: Date;
 };
 
@@ -15,7 +16,7 @@ export class Estorno {
   static registrar(novo: {
     pagamentoId: string;
     valorCentavos: number;
-    mercadoPagoRefundId: string;
+    mercadoPagoRefundId: string | null;
     agora?: Date;
   }): Estorno {
     return new Estorno({

@@ -19,8 +19,13 @@ import { ESTORNO_CONFIG, type EstornoConfig } from '../estorno.config';
 import {
   GatewayDePagamento,
   GatewayDePagamentoError,
-  type EstornoNoGateway,
 } from '../ports/gateway-de-pagamento';
+
+// `id` nulo: o MP já havia estornado e só o status foi consultado.
+type EstornoRealizado = { id: string | null; valorCentavos: number };
+
+// Status do MP que significam "o dinheiro já foi devolvido".
+const STATUS_JA_ESTORNADO = ['refunded', 'charged_back'];
 
 export type EstornarPagamentoInput = EstornarPagamentoPayload & ContextoSaga;
 
@@ -102,7 +107,7 @@ export class EstornarPagamentoUseCase {
 
   private async estornarComRetentativas(
     pagamento: Pagamento,
-  ): Promise<EstornoNoGateway> {
+  ): Promise<EstornoRealizado> {
     const { maxTentativas, backoffMs, sleep } = this.config;
     // Chave estável por pagamento: o MP não estorna duas vezes.
     const idempotencyKey = `estorno-${pagamento.id}`;
@@ -119,6 +124,16 @@ export class EstornarPagamentoUseCase {
       } catch (error) {
         const retentavel =
           error instanceof GatewayDePagamentoError && error.retentavel;
+        // 4xx não retentável: o MP pode já ter estornado (ex.: estorno feito
+        // pelo painel ou por tentativa anterior). Confere antes de desistir.
+        if (error instanceof GatewayDePagamentoError && !error.retentavel) {
+          const jaEstornado = await this.jaEstornadoNoGateway(
+            pagamento,
+            paymentId,
+            error,
+          );
+          if (jaEstornado) return jaEstornado;
+        }
         if (!retentavel || tentativa >= maxTentativas) throw error;
         const espera = backoffMs * 2 ** (tentativa - 1);
         this.logger.warn(
@@ -126,6 +141,27 @@ export class EstornarPagamentoUseCase {
         );
         await sleep(espera);
       }
+    }
+  }
+
+  private async jaEstornadoNoGateway(
+    pagamento: Pagamento,
+    paymentId: string,
+    erroDoEstorno: GatewayDePagamentoError,
+  ): Promise<EstornoRealizado | null> {
+    try {
+      const noGateway = await this.gateway.consultarPagamento(paymentId);
+      if (!STATUS_JA_ESTORNADO.includes(noGateway.status)) return null;
+      this.logger.warn(
+        `Estorno do pagamento ${pagamento.id} recusado pelo MP (${errorMessage(erroDoEstorno)}), mas o pagamento já consta como '${noGateway.status}'; tratado como estornado`,
+      );
+      return { id: null, valorCentavos: pagamento.valorCentavos };
+    } catch (error) {
+      // Não conseguiu conferir: segue com o erro original do estorno.
+      this.logger.warn(
+        `Não foi possível consultar o pagamento ${pagamento.id} no MP após o estorno falhar: ${errorMessage(error)}`,
+      );
+      return null;
     }
   }
 

@@ -118,6 +118,81 @@ describe('EstornarPagamentoUseCase', () => {
     expect(env.esperas).toEqual([]);
   });
 
+  it.each(['refunded', 'charged_back'])(
+    '4xx no estorno com o pagamento já %s no MP: trata como estornado, sem refund id',
+    async (statusNoMp) => {
+      const env = criarAmbientePagamento();
+      const { orcamento, pagamentoId, mercadoPagoPaymentId } =
+        await pagamentoPago(env);
+      env.gateway.programarFalhaDeEstorno(
+        new GatewayDePagamentoError('MP 400', 400, false),
+      );
+      env.gateway.pagamentos.get(mercadoPagoPaymentId)!.status = statusNoMp;
+
+      await env.estornar.executar({ osId: orcamento.osId, ...saga });
+
+      expect(env.gateway.chamadasDeEstorno).toBe(1);
+      expect((await env.pagamentos.buscarPorId(pagamentoId))?.status).toBe(
+        'ESTORNADO',
+      );
+      const estorno = await env.estornos.buscarPorPagamentoId(pagamentoId);
+      expect(estorno?.mercadoPagoRefundId).toBeNull();
+      expect(estorno?.valorCentavos).toBe(20000);
+      const [resposta] = await respostas(env.outbox);
+      expect(resposta).toMatchObject({
+        type: RESPOSTAS.pagamentoEstornado,
+        payload: {
+          pagamentoId,
+          osId: orcamento.osId,
+          valorEstornadoCentavos: 20000,
+          mercadoPagoRefundId: null,
+        },
+      });
+    },
+  );
+
+  it('4xx no estorno com o pagamento ainda aprovado no MP: lança para a DLQ', async () => {
+    const env = criarAmbientePagamento();
+    const { orcamento, pagamentoId } = await pagamentoPago(env);
+    env.gateway.programarFalhaDeEstorno(
+      new GatewayDePagamentoError('MP 400', 400, false),
+    );
+    const consultar = jest.spyOn(env.gateway, 'consultarPagamento');
+    await expect(
+      env.estornar.executar({ osId: orcamento.osId, ...saga }),
+    ).rejects.toThrow('MP 400');
+    expect(consultar).toHaveBeenCalledTimes(1);
+    expect((await env.pagamentos.buscarPorId(pagamentoId))?.status).toBe(
+      'PAGO',
+    );
+    expect(await respostas(env.outbox)).toHaveLength(0);
+  });
+
+  it('4xx no estorno e a consulta também falha: lança o erro original do estorno', async () => {
+    const env = criarAmbientePagamento();
+    const { orcamento } = await pagamentoPago(env);
+    env.gateway.programarFalhaDeEstorno(
+      new GatewayDePagamentoError('MP 400', 400, false),
+    );
+    jest
+      .spyOn(env.gateway, 'consultarPagamento')
+      .mockRejectedValue(new GatewayDePagamentoError('fora', 503, true));
+    await expect(
+      env.estornar.executar({ osId: orcamento.osId, ...saga }),
+    ).rejects.toThrow('MP 400');
+  });
+
+  it('erro retentável esgotado não consulta o pagamento', async () => {
+    const env = criarAmbientePagamento();
+    const { orcamento } = await pagamentoPago(env);
+    env.gateway.programarFalhaDeEstorno(erroDeRede());
+    const consultar = jest.spyOn(env.gateway, 'consultarPagamento');
+    await expect(
+      env.estornar.executar({ osId: orcamento.osId, ...saga }),
+    ).rejects.toBeInstanceOf(GatewayDePagamentoError);
+    expect(consultar).not.toHaveBeenCalled();
+  });
+
   it('erro que não é do gateway não é retentado', async () => {
     const env = criarAmbientePagamento();
     const { orcamento } = await pagamentoPago(env);

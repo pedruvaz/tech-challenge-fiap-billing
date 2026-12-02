@@ -233,7 +233,7 @@ describe('pagamento (e2e, driver memory, gateway fake, sem banco)', () => {
     expect((await pagamentos.buscarPorId(pagamentoId))?.status).toBe('PAGO');
   });
 
-  it('approved em pagamento CANCELADO: PAGO e billing.estornar-pagamento na própria fila, sem confirmado', async () => {
+  it('approved em pagamento CANCELADO: PAGO e billing.estornar-pagamento na própria fila, estorno e sem confirmado', async () => {
     const { pagamentoId, cmd, osId } = await cobrar();
     const atual = (await pagamentos.buscarPorId(pagamentoId))!;
     await pagamentos.salvar(
@@ -256,7 +256,7 @@ describe('pagamento (e2e, driver memory, gateway fake, sem banco)', () => {
     await relay.flush();
 
     const pagamento = (await pagamentos.buscarPorId(pagamentoId))!;
-    expect(pagamento.status).toBe('PAGO');
+    // Já passou por PAGO e o estorno consumido da própria fila o levou adiante.
     expect(pagamento.mercadoPagoPaymentId).toBe(mpId);
     const estornos = bus.published.filter(
       (m) =>
@@ -269,6 +269,17 @@ describe('pagamento (e2e, driver memory, gateway fake, sem banco)', () => {
     expect(estornos[0].envelope.payload).toEqual({
       osId,
       motivo: 'pagamento recebido após cancelamento',
+    });
+    // O comando volta pela fila de entrada e o handler do estorno o consome.
+    await relay.flush();
+    expect((await pagamentos.buscarPorId(pagamentoId))?.status).toBe(
+      'ESTORNADO',
+    );
+    const [estornado] = respostasDa(cmd.sagaId, RESPOSTAS.pagamentoEstornado);
+    expect(estornado.payload).toMatchObject({
+      pagamentoId,
+      osId,
+      valorEstornadoCentavos: 20000,
     });
     expect(respostasDa(cmd.sagaId, RESPOSTAS.pagamentoConfirmado)).toHaveLength(
       0,

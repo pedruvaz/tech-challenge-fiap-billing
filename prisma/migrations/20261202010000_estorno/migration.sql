@@ -3,7 +3,7 @@ CREATE TABLE "estorno" (
     "id" TEXT NOT NULL,
     "pagamento_id" TEXT NOT NULL,
     "valor_centavos" INTEGER NOT NULL,
-    "mercado_pago_refund_id" TEXT NOT NULL,
+    "mercado_pago_refund_id" TEXT,
     "criado_em" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "estorno_pkey" PRIMARY KEY ("id")
