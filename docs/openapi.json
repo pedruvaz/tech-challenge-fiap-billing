@@ -1,0 +1,826 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/health/live": {
+      "get": {
+        "description": "O processo responde. Não checa dependências.",
+        "operationId": "HealthController_live",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The Health Check is successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "info": {
+                      "type": "object",
+                      "example": {
+                        "database": {
+                          "status": "up"
+                        }
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "status"
+                        ],
+                        "properties": {
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": true
+                      },
+                      "nullable": true
+                    },
+                    "error": {
+                      "type": "object",
+                      "example": {},
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "status"
+                        ],
+                        "properties": {
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": true
+                      },
+                      "nullable": true
+                    },
+                    "details": {
+                      "type": "object",
+                      "example": {
+                        "database": {
+                          "status": "up"
+                        }
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "status"
+                        ],
+                        "properties": {
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The Health Check is not successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "example": "error"
+                    },
+                    "info": {
+                      "type": "object",
+                      "example": {
+                        "database": {
+                          "status": "up"
+                        }
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "status"
+                        ],
+                        "properties": {
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": true
+                      },
+                      "nullable": true
+                    },
+                    "error": {
+                      "type": "object",
+                      "example": {
+                        "redis": {
+                          "status": "down",
+                          "message": "Could not connect"
+                        }
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "status"
+                        ],
+                        "properties": {
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": true
+                      },
+                      "nullable": true
+                    },
+                    "details": {
+                      "type": "object",
+                      "example": {
+                        "database": {
+                          "status": "up"
+                        },
+                        "redis": {
+                          "status": "down",
+                          "message": "Could not connect"
+                        }
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "status"
+                        ],
+                        "properties": {
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Liveness",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "description": "Dependências prontas para receber tráfego (mensageria).",
+        "operationId": "HealthController_ready",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The Health Check is successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "info": {
+                      "type": "object",
+                      "example": {
+                        "database": {
+                          "status": "up"
+                        }
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "status"
+                        ],
+                        "properties": {
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": true
+                      },
+                      "nullable": true
+                    },
+                    "error": {
+                      "type": "object",
+                      "example": {},
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "status"
+                        ],
+                        "properties": {
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": true
+                      },
+                      "nullable": true
+                    },
+                    "details": {
+                      "type": "object",
+                      "example": {
+                        "database": {
+                          "status": "up"
+                        }
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "status"
+                        ],
+                        "properties": {
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Alguma dependência indisponível\n\nThe Health Check is not successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "example": "error"
+                    },
+                    "info": {
+                      "type": "object",
+                      "example": {
+                        "database": {
+                          "status": "up"
+                        }
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "status"
+                        ],
+                        "properties": {
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": true
+                      },
+                      "nullable": true
+                    },
+                    "error": {
+                      "type": "object",
+                      "example": {
+                        "redis": {
+                          "status": "down",
+                          "message": "Could not connect"
+                        }
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "status"
+                        ],
+                        "properties": {
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": true
+                      },
+                      "nullable": true
+                    },
+                    "details": {
+                      "type": "object",
+                      "example": {
+                        "database": {
+                          "status": "up"
+                        },
+                        "redis": {
+                          "status": "down",
+                          "message": "Could not connect"
+                        }
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "status"
+                        ],
+                        "properties": {
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Readiness",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/orcamentos": {
+      "get": {
+        "description": "Sem `osId` devolve todos. Nunca expõe o token de aprovação.",
+        "operationId": "OrcamentoController_listar",
+        "parameters": [
+          {
+            "name": "osId",
+            "required": false,
+            "in": "query",
+            "description": "Filtra pela ordem de serviço",
+            "schema": {
+              "example": "os-1042",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OrcamentoResponseDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lista orçamentos, opcionalmente de uma OS",
+        "tags": [
+          "orcamentos"
+        ]
+      }
+    },
+    "/orcamentos/{id}": {
+      "get": {
+        "description": "Nunca expõe o token de aprovação.",
+        "operationId": "OrcamentoController_buscar",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "example": "6f1c1d0e-1d4e-4b3a-9a0e-0c3f6a4b1a11",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrcamentoResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "id não é um UUID"
+          },
+          "404": {
+            "description": "Orçamento não encontrado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErroResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Consulta um orçamento pelo id",
+        "tags": [
+          "orcamentos"
+        ]
+      }
+    },
+    "/aprovacao/confirmar": {
+      "get": {
+        "description": "Mostra o formulário de confirmação da decisão. Se o orçamento já não está pendente, mostra a decisão tomada (aprovado, recusado ou cancelado). Não altera nada.",
+        "operationId": "AprovacaoController_confirmar",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "query",
+            "description": "Token de uso único recebido por e-mail (vale 7 dias)",
+            "schema": {
+              "example": "b1946ac92492d2347c6235b4d2611184",
+              "type": "string"
+            }
+          },
+          {
+            "name": "acao",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "aprovar",
+              "type": "string",
+              "enum": [
+                "aprovar",
+                "recusar"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Página HTML de confirmação (ou da decisão já tomada)"
+          },
+          "400": {
+            "description": "Token inválido (página HTML)"
+          },
+          "410": {
+            "description": "Token expirado (página HTML)"
+          }
+        },
+        "summary": "Página de confirmação (link do e-mail)",
+        "tags": [
+          "aprovacao"
+        ]
+      }
+    },
+    "/aprovacao/processar": {
+      "post": {
+        "description": "Efetiva a decisão e publica `billing.orcamento-aprovado` ou `billing.orcamento-recusado` na saga. O token é de uso único: depois da decisão o orçamento deixa de estar pendente.",
+        "operationId": "AprovacaoController_processar",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "query",
+            "description": "Token de uso único recebido por e-mail (vale 7 dias)",
+            "schema": {
+              "example": "b1946ac92492d2347c6235b4d2611184",
+              "type": "string"
+            }
+          },
+          {
+            "name": "acao",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "aprovar",
+              "type": "string",
+              "enum": [
+                "aprovar",
+                "recusar"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProcessarAprovacaoBodyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decisão registrada (página HTML de resultado)"
+          },
+          "400": {
+            "description": "Token inválido (página HTML)"
+          },
+          "409": {
+            "description": "Orçamento não está pendente (página HTML)"
+          },
+          "410": {
+            "description": "Token expirado (página HTML)"
+          }
+        },
+        "summary": "Registra a aprovação ou recusa do cliente",
+        "tags": [
+          "aprovacao"
+        ]
+      }
+    },
+    "/webhooks/mercado-pago": {
+      "post": {
+        "description": "Valida o header x-signature (HMAC-SHA256 com MERCADO_PAGO_WEBHOOK_SECRET sobre `id:<data.id>;request-id:<x-request-id>;ts:<ts>;`), consulta o pagamento na API do MP (não confia no corpo) e confirma ou recusa o Pagamento. Aprovação tardia: RECUSADO vira PAGO; CANCELADO vira PAGO e enfileira o estorno. Só trata `type=payment`. Idempotente.",
+        "operationId": "WebhookController_receber",
+        "parameters": [
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "description": "Tipo da notificação; só `payment` é tratado",
+            "schema": {
+              "example": "payment",
+              "type": "string"
+            }
+          },
+          {
+            "name": "data.id",
+            "required": false,
+            "in": "query",
+            "description": "Id do pagamento no Mercado Pago",
+            "schema": {
+              "example": "1234567890",
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-request-id",
+            "in": "header",
+            "description": "Id da requisição, parte do manifesto assinado",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+            }
+          },
+          {
+            "name": "x-signature",
+            "in": "header",
+            "description": "Assinatura do MP: `ts=<timestamp>,v1=<hmac-sha256-hex>`",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "ts=1764590400,v1=3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Notificação do Mercado Pago (o Billing usa só `type` e `data.id`)",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "example": {
+                  "action": "payment.updated",
+                  "type": "payment",
+                  "data": {
+                    "id": "1234567890"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Assinatura inválida ou ausente"
+          },
+          "500": {
+            "description": "Falha ao consultar o Mercado Pago (ele reenvia)"
+          }
+        },
+        "summary": "Notificação de pagamento do Mercado Pago",
+        "tags": [
+          "webhooks"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "Billing",
+    "description": "Serviço Billing da oficina: orçamento, cobrança no Mercado Pago e estorno.\n\nA saga é orquestrada pelo OS Service e conversa com o Billing por filas (SQS); a API HTTP cobre só a consulta de orçamentos, o fluxo do link enviado por e-mail ao cliente, o webhook do Mercado Pago e os health checks.\n\nAs rotas são públicas: a autenticação é do API Gateway, exceto o webhook, que se autentica pela assinatura do Mercado Pago. Os comandos e respostas da saga estão em docs/contrato-mensagens.md.",
+    "version": "0.0.1",
+    "contact": {}
+  },
+  "tags": [
+    {
+      "name": "orcamentos",
+      "description": "Consulta de orçamentos"
+    },
+    {
+      "name": "aprovacao",
+      "description": "Aprovação ou recusa pelo cliente (link do e-mail)"
+    },
+    {
+      "name": "webhooks",
+      "description": "Notificações do Mercado Pago"
+    },
+    {
+      "name": "health",
+      "description": "Liveness e readiness"
+    }
+  ],
+  "servers": [],
+  "components": {
+    "schemas": {
+      "ClienteResponseDto": {
+        "type": "object",
+        "properties": {
+          "nome": {
+            "type": "string",
+            "example": "Maria Silva"
+          },
+          "email": {
+            "type": "string",
+            "example": "maria@example.com"
+          }
+        },
+        "required": [
+          "nome",
+          "email"
+        ]
+      },
+      "ItemResponseDto": {
+        "type": "object",
+        "properties": {
+          "tipo": {
+            "enum": [
+              "SERVICO",
+              "PECA"
+            ],
+            "type": "string",
+            "example": "SERVICO"
+          },
+          "referenciaId": {
+            "type": "string",
+            "description": "Id do serviço ou da peça",
+            "example": "srv-001"
+          },
+          "descricao": {
+            "type": "string",
+            "example": "Troca de óleo"
+          },
+          "quantidade": {
+            "type": "number",
+            "example": 1
+          },
+          "precoUnitarioCentavos": {
+            "type": "number",
+            "description": "Em centavos",
+            "example": 15000
+          }
+        },
+        "required": [
+          "tipo",
+          "referenciaId",
+          "descricao",
+          "quantidade",
+          "precoUnitarioCentavos"
+        ]
+      },
+      "OrcamentoResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "6f1c1d0e-1d4e-4b3a-9a0e-0c3f6a4b1a11"
+          },
+          "osId": {
+            "type": "string",
+            "description": "Ordem de serviço",
+            "example": "os-1042"
+          },
+          "status": {
+            "enum": [
+              "PENDENTE_APROVACAO",
+              "APROVADO",
+              "RECUSADO",
+              "CANCELADO"
+            ],
+            "type": "string",
+            "example": "PENDENTE_APROVACAO"
+          },
+          "cliente": {
+            "$ref": "#/components/schemas/ClienteResponseDto"
+          },
+          "itens": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemResponseDto"
+            }
+          },
+          "valorTotalCentavos": {
+            "type": "number",
+            "description": "Em centavos",
+            "example": 20000
+          },
+          "motivoRecusa": {
+            "type": "string",
+            "description": "Só quando RECUSADO",
+            "example": "Muito caro"
+          },
+          "criadoEm": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-01T12:00:00.000Z"
+          },
+          "atualizadoEm": {
+            "format": "date-time",
+            "type": "string",
+            "example": "2026-12-01T12:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "osId",
+          "status",
+          "cliente",
+          "itens",
+          "valorTotalCentavos",
+          "criadoEm",
+          "atualizadoEm"
+        ]
+      },
+      "ErroResponseDto": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "example": 404
+          },
+          "error": {
+            "type": "string",
+            "example": "ORCAMENTO_NAO_ENCONTRADO"
+          },
+          "message": {
+            "type": "string",
+            "example": "Orçamento '4f1c...' não encontrado"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message"
+        ]
+      },
+      "ProcessarAprovacaoBodyDto": {
+        "type": "object",
+        "properties": {
+          "motivo": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Motivo da recusa (até 500 caracteres)",
+            "example": "Prefiro fazer o serviço em outra oficina"
+          }
+        }
+      },
+      "WebhookResponseDto": {
+        "type": "object",
+        "properties": {
+          "resultado": {
+            "enum": [
+              "confirmado",
+              "recusado",
+              "ignorado",
+              "ja-processado",
+              "desconhecido",
+              "valor-divergente",
+              "estorno-solicitado",
+              "conflito-vigente"
+            ],
+            "type": "string",
+            "example": "confirmado",
+            "description": "confirmado: pagamento PAGO e pagamento-confirmado publicado. recusado: RECUSADO e pagamento-recusado publicado. ignorado: tipo ou status que não decide nada. ja-processado: reenvio. desconhecido: external_reference ausente ou sem pagamento no Billing. valor-divergente: valor aprovado difere do cobrado (não confirma). estorno-solicitado: aprovado depois de cancelado, estorno enfileirado. conflito-vigente: aprovação tardia, mas o orçamento já tem outro pagamento vigente (conciliação manual)."
+          }
+        },
+        "required": [
+          "resultado"
+        ]
+      }
+    }
+  }
+}

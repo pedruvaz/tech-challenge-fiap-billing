@@ -9,6 +9,7 @@ import {
   Query,
 } from '@nestjs/common';
 import {
+  ApiBody,
   ApiOperation,
   ApiProduces,
   ApiResponse,
@@ -38,11 +39,18 @@ export class AprovacaoController {
 
   @Get('confirmar')
   @Header('Content-Type', 'text/html; charset=utf-8')
-  @ApiOperation({ summary: 'Página de confirmação (link do e-mail)' })
+  @ApiOperation({
+    summary: 'Página de confirmação (link do e-mail)',
+    description:
+      'Mostra o formulário de confirmação da decisão. Se o orçamento já não está pendente, mostra a decisão tomada (aprovado, recusado ou cancelado). Não altera nada.',
+  })
   @ApiProduces('text/html')
-  @ApiResponse({ status: 200, description: 'Página HTML de confirmação' })
-  @ApiResponse({ status: 400, description: 'Token inválido' })
-  @ApiResponse({ status: 410, description: 'Token expirado' })
+  @ApiResponse({
+    status: 200,
+    description: 'Página HTML de confirmação (ou da decisão já tomada)',
+  })
+  @ApiResponse({ status: 400, description: 'Token inválido (página HTML)' })
+  @ApiResponse({ status: 410, description: 'Token expirado (página HTML)' })
   async confirmar(
     @Query() { token, acao }: AprovacaoQueryDto,
   ): Promise<string> {
@@ -56,12 +64,23 @@ export class AprovacaoController {
   @Post('processar')
   @HttpCode(HttpStatus.OK)
   @Header('Content-Type', 'text/html; charset=utf-8')
-  @ApiOperation({ summary: 'Registra a aprovação ou recusa do cliente' })
+  @ApiOperation({
+    summary: 'Registra a aprovação ou recusa do cliente',
+    description:
+      'Efetiva a decisão e publica `billing.orcamento-aprovado` ou `billing.orcamento-recusado` na saga. O token é de uso único: depois da decisão o orçamento deixa de estar pendente.',
+  })
+  @ApiBody({ type: ProcessarAprovacaoBodyDto, required: false })
   @ApiProduces('text/html')
-  @ApiResponse({ status: 200, description: 'Decisão registrada' })
-  @ApiResponse({ status: 400, description: 'Token inválido' })
-  @ApiResponse({ status: 409, description: 'Orçamento não está pendente' })
-  @ApiResponse({ status: 410, description: 'Token expirado' })
+  @ApiResponse({
+    status: 200,
+    description: 'Decisão registrada (página HTML de resultado)',
+  })
+  @ApiResponse({ status: 400, description: 'Token inválido (página HTML)' })
+  @ApiResponse({
+    status: 409,
+    description: 'Orçamento não está pendente (página HTML)',
+  })
+  @ApiResponse({ status: 410, description: 'Token expirado (página HTML)' })
   async processar(
     @Query() { token, acao }: AprovacaoQueryDto,
     @Body() body: ProcessarAprovacaoBodyDto,
