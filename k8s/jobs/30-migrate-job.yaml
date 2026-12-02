@@ -1,0 +1,47 @@
+# Roda `prisma migrate deploy` uma única vez por release. Recriar a cada
+# rollout com a nova imagem:
+#   kubectl -n tech-challenge delete job billing-migrate --ignore-not-found
+#   kubectl apply -f k8s/jobs/30-migrate-job.yaml
+# A DATABASE_URL vem do Secret `billing-secrets` (ver k8s/11-secret.example.yaml).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: billing-migrate
+  namespace: tech-challenge # definido pela plataforma (Matheus)
+  labels:
+    app.kubernetes.io/name: billing-migrate
+    app.kubernetes.io/part-of: tech-challenge-fiap
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: billing-migrate
+        app.kubernetes.io/part-of: tech-challenge-fiap
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: REPLACE_ME_ECR/billing:latest
+          imagePullPolicy: IfNotPresent
+          command: ["npx", "prisma", "migrate", "deploy"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: billing-secrets
+                  key: DATABASE_URL
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

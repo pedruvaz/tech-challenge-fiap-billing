@@ -23,3 +23,9 @@ data:
   MESSAGING_QUEUE_ORCHESTRATOR_REPLIES: "REPLACE_ME_SQS_ORCHESTRATOR_REPLIES_URL"
   OUTBOX_POLL_INTERVAL_MS: "1000"
   AWS_REGION: us-east-1
+  # Base pública (API Gateway/Ingress) dos links de aprovar/recusar do e-mail
+  APP_URL: "REPLACE_ME_PUBLIC_API_URL"
+  EMAIL_FROM: "Oficina <onboarding@resend.dev>"
+  # Mercado Pago: URL pública do webhook (via API Gateway, KAN-90) e modo sandbox
+  MERCADO_PAGO_NOTIFICATION_URL: "REPLACE_ME_PUBLIC_API_URL/webhooks/mercado-pago"
+  MERCADO_PAGO_SANDBOX: "true"
