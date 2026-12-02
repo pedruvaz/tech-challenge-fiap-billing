@@ -3,7 +3,7 @@ import {
   PagamentoInvalidoError,
   TransicaoInvalidaError,
 } from './pagamento.errors';
-import { novoPagamento } from '../testing/helpers';
+import { novoPagamento, pagamentoComStatus } from '../testing/helpers';
 
 describe('Pagamento', () => {
   it('nasce PENDENTE e vigente, com id próprio ou o informado', () => {
@@ -37,12 +37,39 @@ describe('Pagamento', () => {
     expect(() => p.recusar()).toThrow(TransicaoInvalidaError);
   });
 
+  it('nasce sem link e recebe o link depois', () => {
+    const p = novoPagamento({ linkPagamento: undefined });
+    expect(p.linkPagamento).toBeUndefined();
+    p.definirLink('https://mp.test/novo');
+    expect(p.linkPagamento).toBe('https://mp.test/novo');
+    expect(() => p.definirLink(' ')).toThrow(PagamentoInvalidoError);
+  });
+
+  it('aprovação tardia: RECUSADO e CANCELADO podem virar PAGO', () => {
+    const recusado = novoPagamento();
+    recusado.recusar();
+    recusado.confirmar('7');
+    expect(recusado.status).toBe('PAGO');
+    expect(recusado.mercadoPagoPaymentId).toBe('7');
+
+    const cancelado = pagamentoComStatus('CANCELADO');
+    expect(cancelado.cancelado).toBe(true);
+    cancelado.confirmar('8');
+    expect(cancelado.status).toBe('PAGO');
+    expect(cancelado.cancelado).toBe(false);
+  });
+
+  it('não confirma duas vezes nem depois de estornado', () => {
+    const estornado = pagamentoComStatus('ESTORNADO');
+    expect(() => estornado.confirmar('1')).toThrow(TransicaoInvalidaError);
+  });
+
   it('recusa e deixa de ser vigente', () => {
     const p = novoPagamento();
     p.recusar();
     expect(p.status).toBe('RECUSADO');
     expect(p.vigente).toBe(false);
-    expect(() => p.confirmar('1')).toThrow(TransicaoInvalidaError);
+    expect(() => p.recusar()).toThrow(TransicaoInvalidaError);
   });
 
   it('reconstitui com todos os campos', () => {

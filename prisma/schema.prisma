@@ -92,7 +92,8 @@ model ProcessedMessage {
 }
 
 // Cobrança de um orçamento aprovado no Mercado Pago. `id` é o
-// external_reference enviado ao MP. sagaId/correlationId são os do comando
+// external_reference enviado ao MP. `linkPagamento` fica nulo entre a criação
+// do registro e a resposta do MP com a preferência. sagaId/correlationId são os do comando
 // que gerou a cobrança: o webhook responde dentro da mesma saga.
 model Pagamento {
   id                   String          @id
@@ -100,7 +101,7 @@ model Pagamento {
   orcamentoId          String          @map("orcamento_id")
   valorCentavos        Int             @map("valor_centavos")
   status               PagamentoStatus
-  linkPagamento        String          @map("link_pagamento")
+  linkPagamento        String?         @map("link_pagamento")
   mercadoPagoPaymentId String?         @unique @map("mercado_pago_payment_id")
   sagaId               String          @map("saga_id")
   correlationId        String          @map("correlation_id")
@@ -109,5 +110,9 @@ model Pagamento {
 
   @@index([osId])
   @@index([orcamentoId])
+  // Também existe, só na migration (o Prisma não modela índice parcial), o
+  // índice único parcial "pagamento_orcamento_id_vigente_key" em (orcamento_id)
+  // WHERE status IN ('PENDENTE','PAGO'): um pagamento vigente por orçamento.
+  // Não rode `prisma migrate dev` sem conferir que ele não o remove.
   @@map("pagamento")
 }

@@ -13,7 +13,8 @@ export type NovoPagamento = {
   osId: string;
   orcamentoId: string;
   valorCentavos: number;
-  linkPagamento: string;
+  // Ausente até o Mercado Pago devolver a preferência (ver `definirLink`).
+  linkPagamento?: string;
   sagaId: string;
   correlationId: string;
   agora?: Date;
@@ -25,7 +26,7 @@ export type PagamentoProps = {
   orcamentoId: string;
   valorCentavos: number;
   status: PagamentoStatus;
-  linkPagamento: string;
+  linkPagamento?: string;
   mercadoPagoPaymentId?: string;
   sagaId: string;
   correlationId: string;
@@ -36,7 +37,9 @@ export type PagamentoProps = {
 const MAX_INT32 = 2_147_483_647;
 
 // Entidade pura: sem Nest, sem banco. Estados:
-// PENDENTE -> PAGO | RECUSADO | CANCELADO (finais, exceto PAGO -> ESTORNADO).
+// PENDENTE -> PAGO | RECUSADO | CANCELADO. Aprovação tardia (cliente tentou
+// outro cartão na mesma preferência): RECUSADO | CANCELADO -> PAGO.
+// PAGO -> ESTORNADO.
 export class Pagamento {
   private constructor(private props: PagamentoProps) {}
 
@@ -58,8 +61,8 @@ export class Pagamento {
         'O valor a cobrar deve ser inteiro (centavos) e maior que zero',
       );
     }
-    if (!novo.linkPagamento.trim())
-      throw new PagamentoInvalidoError('linkPagamento é obrigatório');
+    if (novo.linkPagamento !== undefined && !novo.linkPagamento.trim())
+      throw new PagamentoInvalidoError('linkPagamento não pode ser vazio');
     const agora = novo.agora ?? new Date();
     return new Pagamento({
       id: novo.id ?? Pagamento.novoId(),
@@ -122,8 +125,24 @@ export class Pagamento {
     return this.status === 'PENDENTE';
   }
 
+  get cancelado(): boolean {
+    return this.status === 'CANCELADO';
+  }
+
+  // Guarda o link do Checkout Pro depois de criada a preferência no MP.
+  definirLink(linkPagamento: string, agora: Date = new Date()): void {
+    if (!linkPagamento.trim())
+      throw new PagamentoInvalidoError('linkPagamento é obrigatório');
+    this.props.linkPagamento = linkPagamento;
+    this.props.atualizadoEm = agora;
+  }
+
+  // Aceita também RECUSADO/CANCELADO: o MP pode aprovar depois (outro cartão
+  // na mesma preferência).
   confirmar(mercadoPagoPaymentId: string, agora: Date = new Date()): void {
-    this.exigirPendente('confirmar');
+    if (this.status === 'PAGO' || this.status === 'ESTORNADO') {
+      throw new TransicaoInvalidaError(this.status, 'confirmar');
+    }
     this.props.mercadoPagoPaymentId = mercadoPagoPaymentId;
     this.mudar('PAGO', agora);
   }

@@ -32,6 +32,7 @@ Observações: o botão "Simular notificação" do painel envia um `data.id` fic
 
 ## Limitações conhecidas
 
+- Aprovação tardia de um pagamento `RECUSADO` quando o orçamento já tem outro pagamento vigente não é confirmada (log de erro): exige conciliação manual.
 - A idempotência do dispatcher (`ProcessedMessageStore`) é gravada fora da transação do handler: uma queda entre os dois pode reprocessar a mensagem.
 
 ## Arquitetura

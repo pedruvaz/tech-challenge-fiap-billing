@@ -50,7 +50,7 @@ Cancela o orçamento ativo da OS (pendente ou aprovado). Idempotente. Orçamento
 { osId: string; orcamentoId: string }
 ```
 
-Só para orçamento `APROVADO` da OS. Cria um `Pagamento` `PENDENTE`, cria a cobrança no Mercado Pago (Checkout Pro) e responde `billing.cobranca-criada` com o link de pagamento. Repetido para o mesmo orçamento com pagamento `PENDENTE` ou `PAGO`: responde de novo com o existente, sem chamar o Mercado Pago. Orçamento inexistente, de outra OS ou não aprovado: `billing.cobranca-falhou`. Falha do Mercado Pago (rede, 4xx/5xx) é erro de infraestrutura: a mensagem não é apagada e vai para a DLQ por redrive.
+Só para orçamento `APROVADO` da OS. Em duas transações: (1) cria o `Pagamento` `PENDENTE` (sem link; o índice único parcial garante um pagamento `PENDENTE` ou `PAGO` por orçamento); depois (2) cria a cobrança no Mercado Pago (Checkout Pro) com o `pagamentoId` como `external_reference` e `X-Idempotency-Key`, grava o link e responde `billing.cobranca-criada`. Repetido para o mesmo orçamento com pagamento `PENDENTE` (com link) ou `PAGO`: responde de novo com o existente, sem chamar o Mercado Pago. Se a chamada ao Mercado Pago falhou antes, o `PENDENTE` sem link é reaproveitado e a preferência é criada de novo (a mesma chave de idempotência devolve a mesma preferência). Corrida na criação: quem perde a unicidade relê e devolve o vencedor. Orçamento inexistente, de outra OS ou não aprovado: `billing.cobranca-falhou`. Falha do Mercado Pago (rede, 4xx/5xx) é erro de infraestrutura: a mensagem não é apagada e vai para a DLQ por redrive.
 
 ## Respostas publicadas
 
@@ -79,7 +79,7 @@ Aprovar/recusar só em `PENDENTE_APROVACAO` (senão HTTP 409). As transições s
 
 ## Estados do pagamento
 
-`PENDENTE -> PAGO | RECUSADO | CANCELADO`. Estados finais não mudam: o mesmo webhook repetido não grava nem publica de novo.
+`PENDENTE -> PAGO | RECUSADO | CANCELADO`. O mesmo webhook repetido não grava nem publica de novo. Aprovação tardia (o cliente tentou outro cartão na mesma preferência): `RECUSADO -> PAGO` (publica `pagamento-confirmado`) e `CANCELADO -> PAGO`; neste último caso não se publica `pagamento-confirmado`: o Billing enfileira, na mesma transação, o comando `billing.estornar-pagamento` (`{ osId, motivo: 'pagamento recebido após cancelamento' }`) na própria fila de entrada `billing.commands`, com o mesmo `sagaId`/`correlationId` (o handler é do KAN-102; até lá a mensagem é descartada com warn). Se o orçamento já tem outro pagamento vigente, a aprovação tardia não muda nada (log de erro, conciliação manual).
 
 ## HTTP (rotas públicas; autenticação é do API Gateway, KAN-90)
 

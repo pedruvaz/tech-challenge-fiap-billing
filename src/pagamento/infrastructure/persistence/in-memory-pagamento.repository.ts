@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Pagamento } from '../../domain/pagamento.entity';
+import { PagamentoVigenteExistenteError } from '../../domain/pagamento.errors';
 import { PagamentoRepository } from '../../domain/pagamento.repository';
 
 // Usado sem DATABASE_URL (dev e testes). Guarda cópias para não vazar
@@ -25,6 +26,20 @@ export class InMemoryPagamentoRepository extends PagamentoRepository {
   }
 
   salvar(pagamento: Pagamento): Promise<void> {
+    // Mesma regra do índice único parcial: um vigente por orçamento.
+    const conflito =
+      pagamento.vigente &&
+      [...this.porId.values()].some(
+        (x) =>
+          x.orcamentoId === pagamento.orcamentoId &&
+          x.vigente &&
+          x.id !== pagamento.id,
+      );
+    if (conflito) {
+      return Promise.reject(
+        new PagamentoVigenteExistenteError(pagamento.orcamentoId),
+      );
+    }
     this.porId.set(pagamento.id, InMemoryPagamentoRepository.copia(pagamento));
     return Promise.resolve();
   }

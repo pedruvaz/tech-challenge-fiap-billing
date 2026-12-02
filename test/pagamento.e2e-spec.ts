@@ -9,6 +9,7 @@ import { createEnvelope } from '../src/messaging/message-envelope';
 import { OutboxRelay } from '../src/messaging/outbox/outbox-relay';
 import { OrcamentoRepository } from '../src/orcamento/domain/orcamento.repository';
 import { GatewayDePagamento } from '../src/pagamento/application/ports/gateway-de-pagamento';
+import { Pagamento } from '../src/pagamento/domain/pagamento.entity';
 import { PagamentoRepository } from '../src/pagamento/domain/pagamento.repository';
 import { FakeGatewayDePagamento } from '../src/pagamento/infrastructure/gateway/fake-gateway-de-pagamento';
 import { calcularAssinatura } from '../src/pagamento/presentation/http/assinatura-mercado-pago';
@@ -202,6 +203,67 @@ describe('pagamento (e2e, driver memory, gateway fake, sem banco)', () => {
     expect(resp.payload).toMatchObject({ pagamentoId });
     expect((await pagamentos.buscarPorId(pagamentoId))?.status).toBe(
       'RECUSADO',
+    );
+  });
+
+  it('approved tardio depois de rejected: PAGO e billing.pagamento-confirmado', async () => {
+    const { pagamentoId, cmd } = await cobrar();
+    await webhook(gateway.rejeitar(pagamentoId)).expect(200);
+    const mpId = gateway.aprovar(pagamentoId);
+    const res = await webhook(mpId).expect(200);
+    expect(res.body).toEqual({ resultado: 'confirmado' });
+    await relay.flush();
+
+    expect(respostasDa(cmd.sagaId, RESPOSTAS.pagamentoRecusado)).toHaveLength(
+      1,
+    );
+    const [resp] = respostasDa(cmd.sagaId, RESPOSTAS.pagamentoConfirmado);
+    expect(resp.payload).toMatchObject({
+      pagamentoId,
+      mercadoPagoPaymentId: mpId,
+    });
+    expect((await pagamentos.buscarPorId(pagamentoId))?.status).toBe('PAGO');
+  });
+
+  it('approved em pagamento CANCELADO: PAGO e billing.estornar-pagamento na própria fila, sem confirmado', async () => {
+    const { pagamentoId, cmd, osId } = await cobrar();
+    const atual = (await pagamentos.buscarPorId(pagamentoId))!;
+    await pagamentos.salvar(
+      Pagamento.reconstituir({
+        id: atual.id,
+        osId: atual.osId,
+        orcamentoId: atual.orcamentoId,
+        valorCentavos: atual.valorCentavos,
+        status: 'CANCELADO',
+        linkPagamento: atual.linkPagamento,
+        sagaId: atual.sagaId,
+        correlationId: atual.correlationId,
+        criadoEm: atual.criadoEm,
+        atualizadoEm: atual.atualizadoEm,
+      }),
+    );
+    const mpId = gateway.aprovar(pagamentoId);
+    const res = await webhook(mpId).expect(200);
+    expect(res.body).toEqual({ resultado: 'estorno-solicitado' });
+    await relay.flush();
+
+    const pagamento = (await pagamentos.buscarPorId(pagamentoId))!;
+    expect(pagamento.status).toBe('PAGO');
+    expect(pagamento.mercadoPagoPaymentId).toBe(mpId);
+    const estornos = bus.published.filter(
+      (m) =>
+        m.destination === FILAS.comandos &&
+        m.envelope.type === COMANDOS.estornarPagamento &&
+        m.envelope.sagaId === cmd.sagaId,
+    );
+    expect(estornos).toHaveLength(1);
+    expect(estornos[0].envelope.correlationId).toBe(cmd.correlationId);
+    expect(estornos[0].envelope.payload).toEqual({
+      osId,
+      motivo: 'pagamento recebido após cancelamento',
+    });
+    expect(respostasDa(cmd.sagaId, RESPOSTAS.pagamentoConfirmado)).toHaveLength(
+      0,
     );
   });
 

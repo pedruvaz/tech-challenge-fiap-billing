@@ -12,6 +12,7 @@ export const COMANDOS = {
   gerarOrcamento: 'billing.gerar-orcamento',
   cancelarOrcamento: 'billing.cancelar-orcamento',
   cobrar: 'billing.cobrar',
+  estornarPagamento: 'billing.estornar-pagamento',
 } as const;
 
 export const RESPOSTAS = {
@@ -53,6 +54,12 @@ export type CancelarOrcamentoPayload = {
 export type CobrarPayload = {
   osId: string;
   orcamentoId: string;
+};
+
+// Compensação da saga: estorna o pagamento PAGO da OS.
+export type EstornarPagamentoPayload = {
+  osId: string;
+  motivo?: string;
 };
 
 // --- Respostas (saída) ---
