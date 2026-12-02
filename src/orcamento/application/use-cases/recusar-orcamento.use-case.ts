@@ -7,6 +7,7 @@ import { OutboxStore } from '../../../messaging/outbox/outbox.store';
 import type { Orcamento } from '../../domain/orcamento.entity';
 import { OrcamentoRepository } from '../../domain/orcamento.repository';
 import { UnitOfWork } from '../ports/unit-of-work';
+import { persistirTransicao } from '../transicao';
 import { responder } from '../resposta';
 import { buscarPorTokenValido } from '../token-aprovacao';
 
@@ -31,8 +32,9 @@ export class RecusarOrcamentoUseCase {
   }: RecusarOrcamentoInput): Promise<Orcamento> {
     return this.uow.run(async () => {
       const orcamento = await buscarPorTokenValido(this.repo, token, agora);
+      const anterior = orcamento.status;
       orcamento.recusar(motivo, agora);
-      await this.repo.salvar(orcamento);
+      await persistirTransicao(this.repo, orcamento, anterior, 'recusar');
       await responder<OrcamentoRecusadoPayload>(
         this.outbox,
         RESPOSTAS.orcamentoRecusado,

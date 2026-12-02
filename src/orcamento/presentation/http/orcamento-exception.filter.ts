@@ -9,12 +9,13 @@ import {
   OrcamentoError,
   type OrcamentoErrorCode,
 } from '../../domain/orcamento.errors';
-import { paginaErro } from './aprovacao.pages';
+import { paginaErro, paginaExpirado } from './aprovacao.pages';
 
 const STATUS: Record<OrcamentoErrorCode, HttpStatus> = {
   ORCAMENTO_INVALIDO: HttpStatus.UNPROCESSABLE_ENTITY,
   ORCAMENTO_NAO_ENCONTRADO: HttpStatus.NOT_FOUND,
   TRANSICAO_INVALIDA: HttpStatus.CONFLICT,
+  ORCAMENTO_ATIVO_EXISTENTE: HttpStatus.CONFLICT,
   TOKEN_INVALIDO: HttpStatus.BAD_REQUEST,
   TOKEN_EXPIRADO: HttpStatus.GONE,
 };
@@ -29,7 +30,11 @@ export class OrcamentoExceptionFilter implements ExceptionFilter {
     const req = http.getRequest<Request>();
     const statusCode = STATUS[error.code];
     if (req.path.startsWith('/aprovacao')) {
-      res.status(statusCode).type('html').send(paginaErro(error.message));
+      const pagina =
+        error.code === 'TOKEN_EXPIRADO'
+          ? paginaExpirado()
+          : paginaErro(error.message);
+      res.status(statusCode).type('html').send(pagina);
       return;
     }
     res.status(statusCode).json({

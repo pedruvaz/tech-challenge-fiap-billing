@@ -1,5 +1,6 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { novoPagamento } from '../../testing/helpers';
+import { PagamentoVigenteExistenteError } from '../../domain/pagamento.errors';
 import { PrismaPagamentoRepository } from './prisma-pagamento.repository';
 
 function setup() {
@@ -22,7 +23,7 @@ function row(p = novoPagamento()) {
     orcamentoId: p.orcamentoId,
     valorCentavos: p.valorCentavos,
     status: p.status,
-    linkPagamento: p.linkPagamento,
+    linkPagamento: p.linkPagamento ?? null,
     mercadoPagoPaymentId: null,
     sagaId: p.sagaId,
     correlationId: p.correlationId,
@@ -49,7 +50,36 @@ describe('PrismaPagamentoRepository', () => {
       sagaId: 'saga-1',
       mercadoPagoPaymentId: '555',
     });
-    expect(arg.update).toEqual({ status: 'PAGO', mercadoPagoPaymentId: '555' });
+    expect(arg.update).toEqual({
+      status: 'PAGO',
+      linkPagamento: 'https://mp.test/checkout',
+      mercadoPagoPaymentId: '555',
+    });
+  });
+
+  it('salvar sem link grava null e depois atualiza o link', async () => {
+    const { repo, client } = setup();
+    const p = novoPagamento({ linkPagamento: undefined });
+    await repo.salvar(p);
+    p.definirLink('https://mp.test/novo');
+    await repo.salvar(p);
+    const [primeira, segunda] = client.pagamento.upsert.mock.calls as [
+      [{ create: { linkPagamento: unknown } }],
+      [{ update: { linkPagamento: unknown } }],
+    ];
+    expect(primeira[0].create.linkPagamento).toBeNull();
+    expect(segunda[0].update.linkPagamento).toBe('https://mp.test/novo');
+  });
+
+  it('violação de unicidade (P2002) vira PagamentoVigenteExistenteError', async () => {
+    const { repo, client } = setup();
+    client.pagamento.upsert.mockRejectedValueOnce({ code: 'P2002' });
+    await expect(repo.salvar(novoPagamento())).rejects.toBeInstanceOf(
+      PagamentoVigenteExistenteError,
+    );
+    const outro = new Error('banco fora');
+    client.pagamento.upsert.mockRejectedValueOnce(outro);
+    await expect(repo.salvar(novoPagamento())).rejects.toBe(outro);
   });
 
   it('salvar sem id do MP grava null', async () => {

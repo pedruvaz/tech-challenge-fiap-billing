@@ -1,5 +1,6 @@
 import { RESPOSTAS } from '../../../contracts/mensagens';
 import {
+  OrcamentoAtivoExistenteError,
   OrcamentoInvalidoError,
   OrcamentoNaoEncontradoError,
   TokenExpiradoError,
@@ -10,6 +11,7 @@ import {
   BASE_URL,
   criarAmbiente,
   itens,
+  novoOrcamento,
   respostas,
   saga,
 } from '../../testing/helpers';
@@ -62,17 +64,103 @@ describe('GerarOrcamentoUseCase', () => {
     expect(linkRecusar).toContain('acao=recusar');
   });
 
-  it('é idempotente por OS: devolve o existente, responde de novo e não reenvia e-mail', async () => {
-    const { gerar, outbox, notificador } = setup();
+  it('é idempotente por OS: devolve o existente e responde de novo', async () => {
+    const { gerar, outbox } = setup();
     const primeiro = await gerar.executar(comando);
     const segundo = await gerar.executar({ ...comando, sagaId: 'outra' });
 
     expect(segundo.criado).toBe(false);
     expect(segundo.orcamento.id).toBe(primeiro.orcamento.id);
-    expect(notificador.enviados).toHaveLength(1);
     const envs = await respostas(outbox);
     expect(envs).toHaveLength(2);
     expect(envs[1].sagaId).toBe('outra');
+  });
+
+  it('repetido sobre orçamento ainda pendente reenvia o e-mail com o mesmo token', async () => {
+    const { gerar, notificador } = setup();
+    const primeiro = await gerar.executar(comando);
+    const segundo = await gerar.executar(comando);
+
+    expect(notificador.enviados).toHaveLength(2);
+    expect(notificador.enviados[1].linkAprovar).toBe(
+      notificador.enviados[0].linkAprovar,
+    );
+    expect(segundo.orcamento.tokenAprovacao).toBe(
+      primeiro.orcamento.tokenAprovacao,
+    );
+  });
+
+  it('falha no reenvio não desfaz nem lança', async () => {
+    const { gerar, notificador, outbox } = setup();
+    await gerar.executar(comando);
+    notificador.falhar = true;
+    await expect(gerar.executar(comando)).resolves.toMatchObject({
+      criado: false,
+    });
+    expect(await respostas(outbox)).toHaveLength(2);
+  });
+
+  it('repetido com token expirado gera token novo (renova o prazo) antes de reenviar', async () => {
+    const { gerar, repo, notificador } = setup();
+    const { orcamento } = await gerar.executar(comando);
+    const antigo = orcamento.tokenAprovacao;
+    // força o vencimento do token no armazenamento
+    const velho = (await repo.buscarPorId(orcamento.id))!;
+    jest.useFakeTimers({ now: Date.now() + 8 * 24 * 3600 * 1000 });
+    try {
+      const segundo = await gerar.executar(comando);
+      expect(segundo.criado).toBe(false);
+      expect(segundo.orcamento.tokenAprovacao).not.toBe(antigo);
+      expect(segundo.orcamento.tokenExpirado()).toBe(false);
+      const gravado = await repo.buscarPorId(orcamento.id);
+      expect(gravado?.tokenAprovacao).toBe(segundo.orcamento.tokenAprovacao);
+      expect(await repo.buscarPorToken(antigo)).toBeNull();
+      expect(velho.tokenExpirado()).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(notificador.enviados).toHaveLength(2);
+    expect(notificador.enviados[1].linkAprovar).toContain(
+      encodeURIComponent(
+        (await repo.buscarPorId(orcamento.id))!.tokenAprovacao,
+      ),
+    );
+  });
+
+  it('repetido sobre orçamento já aprovado não reenvia e-mail', async () => {
+    const { gerar, aprovar, notificador } = setup();
+    const { orcamento } = await gerar.executar(comando);
+    await aprovar.executar({ token: orcamento.tokenAprovacao });
+    const segundo = await gerar.executar(comando);
+    expect(segundo.orcamento.status).toBe('APROVADO');
+    expect(notificador.enviados).toHaveLength(1);
+  });
+
+  it('corrida de dois gerar na mesma OS: o perdedor (violação do índice único) relê o ativo e devolve criado=false', async () => {
+    const { gerar, repo, outbox } = setup();
+    const vencedor = novoOrcamento({ osId: 'os-1' });
+    // O outro processo já gravou, mas a leitura deste (stale) não viu.
+    await repo.salvar(vencedor);
+    jest.spyOn(repo, 'buscarAtivoPorOsId').mockResolvedValueOnce(null);
+    jest
+      .spyOn(repo, 'salvar')
+      .mockRejectedValueOnce(new OrcamentoAtivoExistenteError('os-1'));
+
+    const r = await gerar.executar(comando);
+    expect(r.criado).toBe(false);
+    expect(r.orcamento.id).toBe(vencedor.id);
+    expect(await repo.listar({ osId: 'os-1' })).toHaveLength(1);
+    expect(await respostas(outbox)).toHaveLength(1);
+  });
+
+  it('se o conflito persistir na segunda tentativa, propaga o erro de domínio', async () => {
+    const { gerar, repo } = setup();
+    jest
+      .spyOn(repo, 'salvar')
+      .mockRejectedValue(new OrcamentoAtivoExistenteError('os-1'));
+    await expect(gerar.executar(comando)).rejects.toThrow(
+      OrcamentoAtivoExistenteError,
+    );
   });
 
   it('gera outro orçamento quando o anterior foi recusado', async () => {
@@ -143,6 +231,27 @@ describe('Aprovar e Recusar', () => {
     ).rejects.toThrow(TransicaoInvalidaError);
   });
 
+  it('corrida aprovar x recusar a partir do mesmo estado lido: só uma vence e só ela publica', async () => {
+    const { gerar, aprovar, recusar, repo, outbox } = setup();
+    const { orcamento } = await gerar.executar(comando);
+    const token = orcamento.tokenAprovacao;
+    // as duas requisições leram o orçamento ainda pendente
+    const leitura = await repo.buscarPorToken(token);
+    jest.spyOn(repo, 'buscarPorToken').mockResolvedValue(leitura);
+
+    await aprovar.executar({ token });
+    await expect(recusar.executar({ token, motivo: 'caro' })).rejects.toThrow(
+      TransicaoInvalidaError,
+    );
+
+    expect((await repo.buscarPorId(orcamento.id))?.status).toBe('APROVADO');
+    const tipos = (await respostas(outbox)).map((e) => e.type);
+    expect(tipos).toEqual([
+      RESPOSTAS.orcamentoGerado,
+      RESPOSTAS.orcamentoAprovado,
+    ]);
+  });
+
   it('token desconhecido -> inválido; expirado -> expirado', async () => {
     const { gerar, aprovar } = setup();
     const { orcamento } = await gerar.executar(comando);
@@ -198,13 +307,65 @@ describe('CancelarOrcamentoUseCase', () => {
     expect(env.payload).toEqual({ orcamentoId: null, osId: 'os-x' });
   });
 
-  it('orçamento recusado não pode ser cancelado', async () => {
-    const { gerar, recusar, cancelar } = setup();
+  it('orçamento recusado: já satisfeito, responde cancelado sem mudar o estado', async () => {
+    const { gerar, recusar, cancelar, repo, outbox } = setup();
     const { orcamento } = await gerar.executar(comando);
-    await recusar.executar({ token: orcamento.tokenAprovacao });
+    await recusar.executar({ token: orcamento.tokenAprovacao, motivo: 'caro' });
+    await cancelar.executar({ osId: 'os-1', ...saga });
+
+    const final = await repo.buscarPorId(orcamento.id);
+    expect(final?.status).toBe('RECUSADO');
+    expect(final?.motivoRecusa).toBe('caro');
+    const ultima = (await respostas(outbox)).at(-1);
+    expect(ultima).toMatchObject({
+      type: RESPOSTAS.orcamentoCancelado,
+      payload: { orcamentoId: orcamento.id, osId: 'os-1' },
+    });
+  });
+
+  it('corrida: CAS falha na 1ª tentativa, relê e cancela o aprovado na 2ª', async () => {
+    const { gerar, aprovar, cancelar, repo, outbox } = setup();
+    const { orcamento } = await gerar.executar(comando);
+    const leitura = await repo.listar({ osId: 'os-1' });
+    const listar = jest.spyOn(repo, 'listar').mockResolvedValueOnce(leitura);
+
+    await aprovar.executar({ token: orcamento.tokenAprovacao });
+    await cancelar.executar({ osId: 'os-1', ...saga });
+
+    expect(listar).toHaveBeenCalledTimes(2);
+    expect((await repo.buscarPorId(orcamento.id))?.status).toBe('CANCELADO');
+    expect(
+      (await respostas(outbox)).filter(
+        (e) => e.type === RESPOSTAS.orcamentoCancelado,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('corrida persistente: desiste após 2 tentativas (transição inválida)', async () => {
+    const { gerar, aprovar, cancelar, repo, outbox } = setup();
+    const { orcamento } = await gerar.executar(comando);
+    // uma leitura velha (PENDENTE) por tentativa, cada uma com sua cópia
+    const leituras = [
+      await repo.listar({ osId: 'os-1' }),
+      await repo.listar({ osId: 'os-1' }),
+    ];
+    jest
+      .spyOn(repo, 'listar')
+      .mockResolvedValueOnce(leituras[0])
+      .mockResolvedValueOnce(leituras[1]);
+
+    await aprovar.executar({ token: orcamento.tokenAprovacao });
+    // o cancelar leu PENDENTE e tenta CANCELADO a partir dele
     await expect(cancelar.executar({ osId: 'os-1', ...saga })).rejects.toThrow(
       TransicaoInvalidaError,
     );
+    expect(repo.listar).toHaveBeenCalledTimes(2);
+    expect((await repo.buscarPorId(orcamento.id))?.status).toBe('APROVADO');
+    expect(
+      (await respostas(outbox)).some(
+        (e) => e.type === RESPOSTAS.orcamentoCancelado,
+      ),
+    ).toBe(false);
   });
 });
 

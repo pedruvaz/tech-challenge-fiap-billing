@@ -3,6 +3,7 @@ import { AprovarOrcamentoUseCase } from '../../application/use-cases/aprovar-orc
 import { ConsultarOrcamentoUseCase } from '../../application/use-cases/consultar-orcamento.use-case';
 import { RecusarOrcamentoUseCase } from '../../application/use-cases/recusar-orcamento.use-case';
 import {
+  OrcamentoAtivoExistenteError,
   OrcamentoError,
   OrcamentoInvalidoError,
   OrcamentoNaoEncontradoError,
@@ -85,6 +86,44 @@ describe('AprovacaoController', () => {
     expect(html).toContain('/aprovacao/processar?token=');
   });
 
+  it.each([
+    ['aprovar', 'aprovado'],
+    ['recusar', 'recusado'],
+  ] as const)(
+    'confirmar de orçamento já %s mostra a decisão tomada em vez do formulário',
+    async (acao, decisao) => {
+      const { aprovacao, orcamento } = await ambiente();
+      await aprovacao.processar({ token: orcamento.tokenAprovacao, acao }, {});
+      const html = await aprovacao.confirmar({
+        token: orcamento.tokenAprovacao,
+        acao: 'aprovar',
+      });
+      expect(html).toContain(`já foi ${decisao}`);
+      expect(html).not.toContain('<form');
+    },
+  );
+
+  it('confirmar de orçamento cancelado mostra que foi cancelado', async () => {
+    const { aprovacao, orcamento, repo } = await ambiente();
+    const o = (await repo.buscarPorId(orcamento.id))!;
+    o.cancelar();
+    await repo.atualizar(o, 'PENDENTE_APROVACAO');
+    const html = await aprovacao.confirmar({
+      token: orcamento.tokenAprovacao,
+      acao: 'recusar',
+    });
+    expect(html).toContain('já foi cancelado');
+    expect(html).not.toContain('<form');
+  });
+
+  it('confirmar com token expirado lança (a página de expirado é montada pelo filtro)', async () => {
+    const { consultar, orcamento } = await ambiente();
+    const depois = new Date(orcamento.tokenExpiraEm.getTime() + 1000);
+    await expect(
+      consultar.porToken(orcamento.tokenAprovacao, depois),
+    ).rejects.toThrow(TokenExpiradoError);
+  });
+
   it('processar aprova ou recusa (com motivo) e devolve a página de resultado', async () => {
     const a = await ambiente();
     const ok = await a.aprovacao.processar(
@@ -148,6 +187,7 @@ describe('OrcamentoExceptionFilter', () => {
     [new TransicaoInvalidaError('APROVADO', 'aprovar'), 409],
     [new TokenInvalidoError(), 400],
     [new TokenExpiradoError(), 410],
+    [new OrcamentoAtivoExistenteError('os-1'), 409],
   ])('mapeia %p para %i em JSON', (erro, status) => {
     const res = chamar(erro, '/orcamentos/1');
     expect(res.status).toHaveBeenCalledWith(status);

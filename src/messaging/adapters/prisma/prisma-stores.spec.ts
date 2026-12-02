@@ -10,6 +10,7 @@ function setup() {
       findMany: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
+    $queryRaw: jest.fn(),
     processedMessage: {
       findUnique: jest.fn(),
       upsert: jest.fn().mockResolvedValue(undefined),
@@ -36,19 +37,30 @@ describe('PrismaOutboxStore', () => {
     });
   });
 
-  it('pullPending devolve os pendentes na ordem de inserção', async () => {
+  it('pullPending reivindica o lote com FOR UPDATE SKIP LOCKED e devolve na ordem de inserção', async () => {
     const { prisma, client } = setup();
-    const env = createEnvelope('t', {}, { sagaId: 's', correlationId: 'c' });
-    client.outboxMessage.findMany.mockResolvedValue([
-      { destination: 'd', envelope: env },
+    const env1 = createEnvelope('t', {}, { sagaId: 's', correlationId: 'c' });
+    const env2 = createEnvelope('u', {}, { sagaId: 's', correlationId: 'c' });
+    // RETURNING não garante ordem: o store reordena por id.
+    client.$queryRaw.mockResolvedValue([
+      { id: 2, destination: 'd2', envelope: env2 },
+      { id: 1, destination: 'd1', envelope: env1 },
     ]);
     const lista = await new PrismaOutboxStore(prisma).pullPending(10);
-    expect(lista).toEqual([{ destination: 'd', envelope: env }]);
-    expect(client.outboxMessage.findMany).toHaveBeenCalledWith({
-      where: { publicadoEm: null },
-      orderBy: { id: 'asc' },
-      take: 10,
-    });
+    expect(lista).toEqual([
+      { destination: 'd1', envelope: env1 },
+      { destination: 'd2', envelope: env2 },
+    ]);
+    const [strings, limit] = client.$queryRaw.mock.calls[0] as [
+      string[],
+      number,
+    ];
+    const sql = strings.join('?');
+    expect(sql).toContain('FOR UPDATE SKIP LOCKED');
+    expect(sql).toContain('"publicado_em" IS NULL');
+    expect(sql).toContain('"bloqueado_ate"');
+    expect(sql).toContain('ORDER BY "id" ASC');
+    expect(limit).toBe(10);
   });
 
   it('markPublished marca publicadoEm', async () => {
@@ -57,6 +69,7 @@ describe('PrismaOutboxStore', () => {
     const arg = client.outboxMessage.updateMany.mock.calls[0][0];
     expect(arg.where).toEqual({ messageId: 'm1', publicadoEm: null });
     expect(arg.data.publicadoEm).toBeInstanceOf(Date);
+    expect(arg.data.bloqueadoAte).toBeNull();
   });
 });
 

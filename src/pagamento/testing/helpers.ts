@@ -8,7 +8,7 @@ import {
 import { CobrarUseCase } from '../application/use-cases/cobrar.use-case';
 import { EstornarPagamentoUseCase } from '../application/use-cases/estornar-pagamento.use-case';
 import { ProcessarWebhookUseCase } from '../application/use-cases/processar-webhook.use-case';
-import { Pagamento } from '../domain/pagamento.entity';
+import { Pagamento, type PagamentoStatus } from '../domain/pagamento.entity';
 import { FakeGatewayDePagamento } from '../infrastructure/gateway/fake-gateway-de-pagamento';
 import { InMemoryEstornoRepository } from '../infrastructure/persistence/in-memory-estorno.repository';
 import { InMemoryPagamentoRepository } from '../infrastructure/persistence/in-memory-pagamento.repository';
@@ -25,6 +25,27 @@ export function novoPagamento(
     linkPagamento: 'https://mp.test/checkout',
     ...saga,
     ...over,
+  });
+}
+
+// Pagamento já no status dado (para estados que o fluxo só alcança por
+// caminhos externos, como CANCELADO).
+export function pagamentoComStatus(
+  status: PagamentoStatus,
+  over: Partial<Parameters<typeof Pagamento.criar>[0]> = {},
+): Pagamento {
+  const p = novoPagamento(over);
+  return Pagamento.reconstituir({
+    id: p.id,
+    osId: p.osId,
+    orcamentoId: p.orcamentoId,
+    valorCentavos: p.valorCentavos,
+    status,
+    linkPagamento: p.linkPagamento,
+    sagaId: p.sagaId,
+    correlationId: p.correlationId,
+    criadoEm: p.criadoEm,
+    atualizadoEm: p.atualizadoEm,
   });
 }
 

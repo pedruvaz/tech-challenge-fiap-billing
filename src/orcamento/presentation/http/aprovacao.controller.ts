@@ -17,7 +17,11 @@ import {
 import { AprovarOrcamentoUseCase } from '../../application/use-cases/aprovar-orcamento.use-case';
 import { ConsultarOrcamentoUseCase } from '../../application/use-cases/consultar-orcamento.use-case';
 import { RecusarOrcamentoUseCase } from '../../application/use-cases/recusar-orcamento.use-case';
-import { paginaConfirmacao, paginaResultado } from './aprovacao.pages';
+import {
+  paginaConfirmacao,
+  paginaDecisaoTomada,
+  paginaResultado,
+} from './aprovacao.pages';
 import { AprovacaoQueryDto, ProcessarAprovacaoBodyDto } from './orcamento.dto';
 
 // Fluxo do link enviado por e-mail, igual ao do app-oficina: o GET mostra a
@@ -43,6 +47,9 @@ export class AprovacaoController {
     @Query() { token, acao }: AprovacaoQueryDto,
   ): Promise<string> {
     const orcamento = await this.consultar.porToken(token);
+    if (orcamento.status !== 'PENDENTE_APROVACAO') {
+      return paginaDecisaoTomada(orcamento);
+    }
     return paginaConfirmacao(orcamento, token, acao);
   }
 
