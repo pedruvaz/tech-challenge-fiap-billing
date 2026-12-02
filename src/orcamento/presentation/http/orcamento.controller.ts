@@ -7,6 +7,7 @@ import {
 } from '@nestjs/swagger';
 import { ConsultarOrcamentoUseCase } from '../../application/use-cases/consultar-orcamento.use-case';
 import {
+  ErroResponseDto,
   ListarOrcamentosQueryDto,
   OrcamentoIdParamDto,
   OrcamentoResponseDto,
@@ -19,7 +20,10 @@ export class OrcamentoController {
   constructor(private readonly consultar: ConsultarOrcamentoUseCase) {}
 
   @Get()
-  @ApiOperation({ summary: 'Lista orçamentos, opcionalmente de uma OS' })
+  @ApiOperation({
+    summary: 'Lista orçamentos, opcionalmente de uma OS',
+    description: 'Sem `osId` devolve todos. Nunca expõe o token de aprovação.',
+  })
   @ApiOkResponse({ type: [OrcamentoResponseDto] })
   async listar(
     @Query() query: ListarOrcamentosQueryDto,
@@ -29,10 +33,17 @@ export class OrcamentoController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Consulta um orçamento pelo id' })
+  @ApiOperation({
+    summary: 'Consulta um orçamento pelo id',
+    description: 'Nunca expõe o token de aprovação.',
+  })
   @ApiOkResponse({ type: OrcamentoResponseDto })
-  @ApiResponse({ status: 400, description: 'id inválido' })
-  @ApiResponse({ status: 404, description: 'Orçamento não encontrado' })
+  @ApiResponse({ status: 400, description: 'id não é um UUID' })
+  @ApiResponse({
+    status: 404,
+    description: 'Orçamento não encontrado',
+    type: ErroResponseDto,
+  })
   async buscar(
     @Param() { id }: OrcamentoIdParamDto,
   ): Promise<OrcamentoResponseDto> {

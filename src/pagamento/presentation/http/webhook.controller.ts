@@ -11,6 +11,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import {
+  ApiBody,
+  ApiHeader,
   ApiOkResponse,
   ApiOperation,
   ApiQuery,
@@ -42,10 +44,47 @@ export class WebhookController {
   @ApiOperation({
     summary: 'Notificação de pagamento do Mercado Pago',
     description:
-      'Valida o header x-signature (HMAC-SHA256 com MERCADO_PAGO_WEBHOOK_SECRET), consulta o pagamento na API do MP e confirma/recusa o Pagamento. Idempotente.',
+      'Valida o header x-signature (HMAC-SHA256 com MERCADO_PAGO_WEBHOOK_SECRET sobre `id:<data.id>;request-id:<x-request-id>;ts:<ts>;`), consulta o pagamento na API do MP (não confia no corpo) e confirma ou recusa o Pagamento. Aprovação tardia: RECUSADO vira PAGO; CANCELADO vira PAGO e enfileira o estorno. Só trata `type=payment`. Idempotente.',
   })
-  @ApiQuery({ name: 'data.id', required: false, type: String })
-  @ApiQuery({ name: 'type', required: false, type: String })
+  @ApiHeader({
+    name: 'x-signature',
+    required: true,
+    description: 'Assinatura do MP: `ts=<timestamp>,v1=<hmac-sha256-hex>`',
+    example:
+      'ts=1764590400,v1=3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b',
+  })
+  @ApiHeader({
+    name: 'x-request-id',
+    required: true,
+    description: 'Id da requisição, parte do manifesto assinado',
+    example: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
+  })
+  @ApiQuery({
+    name: 'data.id',
+    required: false,
+    type: String,
+    description: 'Id do pagamento no Mercado Pago',
+    example: '1234567890',
+  })
+  @ApiQuery({
+    name: 'type',
+    required: false,
+    type: String,
+    description: 'Tipo da notificação; só `payment` é tratado',
+    example: 'payment',
+  })
+  @ApiBody({
+    description:
+      'Notificação do Mercado Pago (o Billing usa só `type` e `data.id`)',
+    schema: {
+      type: 'object',
+      example: {
+        action: 'payment.updated',
+        type: 'payment',
+        data: { id: '1234567890' },
+      },
+    },
+  })
   @ApiOkResponse({ type: WebhookResponseDto })
   @ApiResponse({ status: 401, description: 'Assinatura inválida ou ausente' })
   @ApiResponse({

@@ -1,5 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { HealthCheck, HealthCheckService } from '@nestjs/terminus';
 import { MessagingHealthIndicator } from './messaging.health';
 
@@ -14,6 +14,10 @@ export class HealthController {
   // Liveness: o processo responde. Não checa dependências.
   @Get('live')
   @HealthCheck()
+  @ApiOperation({
+    summary: 'Liveness',
+    description: 'O processo responde. Não checa dependências.',
+  })
   live() {
     return this.health.check([]);
   }
@@ -22,6 +26,14 @@ export class HealthController {
   // adicionarem banco incluem o indicador dele aqui.
   @Get('ready')
   @HealthCheck()
+  @ApiOperation({
+    summary: 'Readiness',
+    description: 'Dependências prontas para receber tráfego (mensageria).',
+  })
+  @ApiResponse({
+    status: 503,
+    description: 'Alguma dependência indisponível',
+  })
   ready() {
     return this.health.check([() => this.messaging.check()]);
   }
